@@ -22,7 +22,7 @@ the manual walkthrough below explains each step.
 
 ## Prerequisites
 
-- Go 1.26 or newer (`go.mod` targets `go 1.26.0`; built here with Go 1.27.5).
+- Go 1.27.5 or newer (`go.mod` targets `go 1.27.5`).
 - Git on `PATH`.
 - A running Docker daemon and the `docker` CLI on `PATH`.
 - An image that already exists locally. ProofGate **never pulls**; pull it

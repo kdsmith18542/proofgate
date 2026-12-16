@@ -41,7 +41,7 @@ Not yet implemented: Dockerfile/Compose builds and image pulling (FR-02), broade
 
 ## Quickstart
 
-Prerequisites: Go 1.26+, git, a running Docker daemon and the `docker` CLI. The image must already exist locally; ProofGate never pulls.
+Prerequisites: Go 1.27.5 or newer, git, a running Docker daemon and the `docker` CLI. The image must already exist locally; ProofGate never pulls.
 
 ```sh
 go build -o bin/proofgate ./cmd/proofgate

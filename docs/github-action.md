@@ -24,7 +24,7 @@ again, uploads the artifact and posts the opt-in comment.
   previous step.
 - `jq`, `gh` and `bash` are available on GitHub-hosted Ubuntu runners. The
   action builds its own `proofgate` binary from the action repository with
-  Go 1.26.x.
+  Go 1.27.x.
 - Permissions: `contents: read`; add `issues: write` for issue comments (or
   `pull-requests: write` for PR comments), fetching an event issue, and applying
   policy labels/follow-ups. Labels referenced by a policy must already exist in
