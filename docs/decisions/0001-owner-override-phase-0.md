@@ -43,3 +43,10 @@ This override does **not**:
   not reproduced.
 - Because the gate was not met, public-launch, hosted-service, pricing and
   license decisions remain deferred.
+
+## Later update
+
+On 2026-12-16 the owner separately authorized creating a repository on GitHub
+and pushing it. That instruction is recorded in [ADR 0002](0002-private-github-remote-and-docker-host.md);
+the repository is private, and public launch and license selection remain
+deferred.

@@ -12,7 +12,8 @@ ProofGate is a vendor-neutral verification gate for AI-found vulnerability repor
 - **Code: early Go MVP slice exists.** Local git history contains PG-101 (CLI + config), PG-102 (report ingestion), PG-105 (verdict engine) and PG-106 (evidence + Ed25519 signing), plus the Docker sandbox runner and git snapshot workspace for PG-103/PG-104.
 - **Docker boundary: implemented, live container run not yet verified on this host.** The runner and workspace are tested against an injected fake Docker CLI; this development machine has no Docker daemon. Live-container acceptance for PG-103/104, a deliberately vulnerable demo (PG-108), and the GitHub Action (PG-107) remain open. Details are in the [implementation status](ROADMAP.md#implementation-status).
 - **Machine-readable contract:** evidence-bundle schema `0.1.0` and a generated, sealed example bundle with Markdown summary and log artifacts under [`examples/`](examples/README.md).
-- **Repository:** local git only; no remote, no release, no license chosen and no telemetry.
+- **Repository and CI:** private GitHub repository at [`kdsmith18542/proofgate`](https://github.com/kdsmith18542/proofgate), `origin/main` pushed, and the GitHub Actions CI check passes. Creation and private visibility are recorded in [ADR 0002](docs/decisions/0002-private-github-remote-and-docker-host.md). No release, license or telemetry.
+- **Local Docker host:** native Docker Desktop is not installable on the current Windows 10 build 1909 host without an OS update and an elevated install. No system features were changed. Live Docker acceptance therefore remains open; details are in [ADR 0002](docs/decisions/0002-private-github-remote-and-docker-host.md).
 
 ## What is implemented
 

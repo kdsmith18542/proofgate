@@ -30,6 +30,8 @@ _As of 2026-12-16. This tracks early development under the owner override in [AD
 
 **Checks run locally (2026-12-16):** `go test -race ./...`, `go vet ./...`, `gofmt -l .` and `go run ./cmd/proofgate verify --help` are clean after installing a local Go 1.27.5 toolchain and a portable C compiler for `-race`. This does not replace CI and does not verify Docker behavior.
 
+**Remote and CI (2026-12-16):** the repository is pushed as a private GitHub repo at [`kdsmith18542/proofgate`](https://github.com/kdsmith18542/proofgate); GitHub Actions ran `CI` successfully on `main` (race tests, vet, gofmt, help smoke test). See [ADR 0002](docs/decisions/0002-private-github-remote-and-docker-host.md). The current Windows 10 1909 host cannot install Docker Desktop without an OS update and an elevated install, so live Docker acceptance remains open and no system features were changed.
+
 **Immediate next steps:** run the [quickstart](docs/quickstart.md) on a Docker host and fix any discrepancies; add a deliberately vulnerable demo (PG-108); add the GitHub Action (PG-107); then implement policy gating, history/retention and further hardening (PG-202/PG-203).
 
 ## Phase 0 — Validation (weeks 0–2)
