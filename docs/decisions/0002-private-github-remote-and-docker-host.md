@@ -61,5 +61,19 @@ neither WSL nor a container runtime is installed.
   Windows 11 (with WSL2 or Hyper-V enabled and a reboot where required), or a
   Linux/macOS host with Docker. No Docker binaries, WSL features or system
   settings were changed by this work.
-- The standalone deliberately vulnerable demo and full clean-machine quickstart
-  walkthrough (PG-108) and the GitHub Action (PG-107) remain open.
+- At the time of this decision the deliberately vulnerable demo/quickstart
+  (PG-108) and GitHub Action (PG-107) were still open; both were delivered
+  later the same day. See the update below.
+
+## Update — action and demo delivered (2026-12-16)
+
+PG-107 and PG-108 are implemented and live-validated. The composite action at
+the repository root passed a manual-dispatch run (`49727599037`) that uploaded
+an artifact and left issue comments at zero, then a label-triggered run
+(`49727736768`) that uploaded the artifact and posted the explicitly enabled
+comment on the synthetic issue #1. The deliberately vulnerable checkout demo
+(`examples/demo/run-demo.sh`) built ProofGate, made two real commits, produced
+a signed reproduced bundle and verified it with the public key inside CI run
+`49727981153`. The local Windows 10 1909 host still has no Docker; the
+remaining P1/P2 work is policy gating/reporter follow-up (PG-202), SQLite
+history/retention/redaction hardening (PG-203) and later backlog items.

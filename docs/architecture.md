@@ -238,16 +238,18 @@ there is no telemetry.
 
 ## Scope of this slice and deferred work
 
-Implemented and tested at package/CLI level: PG-101, PG-102, PG-105, PG-106.
-The Docker runner and snapshot workspace (PG-103/PG-104) are unit-tested with
-an injected fake Docker CLI and additionally live-tested by the GitHub Actions
-**Docker live checks** job on Ubuntu (Docker 29.4.2, digest-pinned `alpine`):
-isolation, network blocking, fixed environment, timeout cleanup, signed patch
-verification, `not_reproduced` and `inconclusive` paths all passed. The current
-Windows host cannot run Docker Desktop, so local live runs are unavailable; a
-standalone deliberately vulnerable demo and full clean-machine quickstart
-walkthrough (PG-108) remain open. PG-107 (GitHub Action),
-Dockerfile/Compose builds, image pulling, SQLite history, policy gating,
-retention, redaction hardening and optional agent completion are not in this
-slice. See [ROADMAP.md](../ROADMAP.md) for ticket status and acceptance
-criteria.
+Phase 1 P0 is implemented and tested: PG-101, PG-102, PG-103, PG-104, PG-105,
+PG-106, PG-107 and PG-108. The Docker runner and snapshot workspace are
+unit-tested with an injected fake Docker CLI and live-tested by the GitHub
+Actions **Docker live checks** job on Ubuntu (Docker 29.4.2, digest-pinned
+`alpine`): isolation, network blocking, fixed environment, timeout cleanup,
+signed patch verification, `not_reproduced` and `inconclusive` paths all
+passed, and the same job runs the deliberately vulnerable quickstart demo.
+The composite GitHub Action was exercised live by manual dispatch (artifact,
+no comment by default) and by an issue-label trigger (artifact plus opt-in
+comment); see [github-action.md](github-action.md). The current Windows host
+cannot run Docker Desktop, so local live runs are unavailable. Dockerfile/
+Compose builds, image pulling, SQLite history, policy gating and reporter
+follow-up, retention, redaction hardening, cosign/Sigstore, hosted services and
+optional agent completion are not in this slice. See
+[ROADMAP.md](../ROADMAP.md) for ticket status and acceptance criteria.

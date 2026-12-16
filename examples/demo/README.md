@@ -46,5 +46,9 @@ All temporary demo files are removed on exit. The demo needs network only if it
 has to pull `alpine:3.20`; ProofGate itself never pulls.
 
 The GitHub Actions **Docker live checks** job runs this script on a clean
-`ubuntu-latest` runner (using the already-pinned `PROOFGATE_LIVE_IMAGE`). See
-[ROADMAP.md](../../ROADMAP.md#implementation-status) for the current run.
+`ubuntu-latest` runner (using the already-pinned `PROOFGATE_LIVE_IMAGE`). It
+passed in CI run
+[`49727981153`](https://github.com/kdsmith18542/proofgate/actions/runs/49727981153)
+(the Docker live-checks job took about 36 seconds including the live test
+suite, action setup and this demo). See
+[ROADMAP.md](../../ROADMAP.md#implementation-status) for the current status.

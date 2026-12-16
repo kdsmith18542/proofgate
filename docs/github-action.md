@@ -164,3 +164,28 @@ is a runnable caller for this repository:
 
 Do not reuse the demo issue as a real vulnerability report: it is synthetic and
 the recipe only checks for the presence of an action file.
+
+## Live verification evidence (2026-12-16)
+
+- Synthetic demo issue: [#1](https://github.com/kdsmith18542/proofgate/issues/1).
+  Its body contains the `proofgate` metadata block with `base_commit` lacking
+  `action.yml` and `head_commit` containing it.
+- **Manual dispatch, comment off (default):** run
+  [`49727599037`](https://github.com/kdsmith18542/proofgate/actions/runs/49727599037)
+  succeeded with `verdict=reproduced`, `exit-code=0`, `comment-posted=` (empty)
+  and uploaded artifact `proofgate-demo-49727599037-1`. Issue comments were
+  still **0** after this run.
+- **Label trigger, opt-in comment:** adding label `proofgate:verify` triggered
+  run [`49727736768`](https://github.com/kdsmith18542/proofgate/actions/runs/49727736768),
+  which succeeded with `verdict=reproduced`, `comment-posted=true`, artifact
+  `proofgate-demo-49727736768-1`, and posted
+  [comment 7760509198](https://github.com/kdsmith18542/proofgate/issues/1#issuecomment-7760509198)
+  containing the rendered bundle summary and limitations.
+- The label-run artifact was downloaded and verified locally with
+  `proofgate bundle verify`: schema valid, `bundle_id` matches, verdict
+  `reproduced`, `patch_check.passed=true`, 4 runs, matching log artifacts.
+- CI run [`49727547419`](https://github.com/kdsmith18542/proofgate/actions/runs/49727547419)
+  passed after the action/workflow commit.
+
+The action code and demo workflow are part of this repository's history; later
+documentation commits do not change the observed runs.

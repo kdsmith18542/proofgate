@@ -10,6 +10,7 @@ is included.
 | [`evidence-bundle.example.json`](evidence-bundle.example.json) | A real, sealed bundle produced by `evidence.Build` / `Seal` / `Write` for a synthetic six-run scenario (three before, three after). Its `bundle_id` matches its content. It is unsigned; `bundle verify --public-key` will reject it as unsigned. |
 | [`evidence-bundle.example.md`](evidence-bundle.example.md) | The Markdown summary rendered from that bundle. |
 | [`logs/`](logs/) | Stored log artifacts referenced by the example bundle. Artifact paths are relative to this `examples/` directory (the bundle uses `logs/before-1.log`, …). |
+| [`demo/`](demo/README.md) | A standalone synthetic vulnerable checkout project with a patch, reproducer and `run-demo.sh` end-to-end script (PG-108). |
 
 The example bundle can be checked without Docker, a repository or network:
 
