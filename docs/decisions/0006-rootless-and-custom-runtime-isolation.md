@@ -60,3 +60,8 @@ silently falling back to a weaker daemon/runtime.
 - ADR 0005's gVisor profile remains unchanged; ADR 0005's scope note listing
   rootless detection/Kata as out of scope is extended by this ADR as described
   above (no runtime attestation or backend configuration).
+- Validated locally with `go test -race ./...`, `go vet ./...`, `gofmt -l .`
+  and the CLI help smoke test. CI run `49902047513` passed Go checks; its
+  Docker live job was blocked before tests by Docker Hub 429/authentication
+  errors during `alpine` pull, so live rootless/Kata/gVisor runs remain
+  operator-host validation items.
