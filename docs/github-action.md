@@ -222,6 +222,10 @@ the recipe only checks for the presence of an action file.
   `reproduced`, `patch_check.passed=true`, 4 runs, matching log artifacts.
 - CI run [`49727547419`](https://github.com/kdsmith18542/proofgate/actions/runs/49727547419)
   passed after the action/workflow commit.
+- After the history/Go 1.26 changes, manual dispatch run
+  [`49730497614`](https://github.com/kdsmith18542/proofgate/actions/runs/49730497614)
+  re-validated the demo action: `verdict=reproduced`, artifact uploaded,
+  `comment-posted=` empty, comments remained at 1.
 
 The action code and demo workflow are part of this repository's history; later
 documentation commits do not change the observed runs.
