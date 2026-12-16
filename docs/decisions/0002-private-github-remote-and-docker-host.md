@@ -37,6 +37,14 @@ neither WSL nor a container runtime is installed.
    user-scope installer for Docker Desktop. Installing a Linux-VM fallback via
    software emulation would not integrate with ProofGate's current local
    bind-mount runner without additional design, so it was not attempted.
+5. **Use GitHub-hosted Docker for live validation.** Add opt-in live tests
+   (`TestLive*`, gated by `PROOFGATE_LIVE_IMAGE`) and a **Docker live checks**
+   CI job that pulls `alpine:3.20`, pins its resulting digest and runs the real
+   sandbox and signed CLI flow. On 2026-12-16 run `49726481981` passed both CI
+   jobs on `main`: Docker server 29.4.2, image
+   `alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc`.
+   This validates PG-103/PG-104 on a Linux Docker host without installing
+   anything on the local Windows machine.
 
 ## Consequences
 
@@ -44,8 +52,14 @@ neither WSL nor a container runtime is installed.
   `origin/main`. Pushes use the owner's authenticated `gh` / git credentials.
 - The private remote and its Actions runs are not a public release. Keep the
   validation gate, license choice and no-accusation rules intact.
-- Live Docker verification (PG-103/PG-104 acceptance and the PG-108 demo)
-  remains open. A supported host needs an elevated install of Docker Desktop on
-  Windows 10 22H2+ / Windows 11 (with WSL2 or Hyper-V enabled and a reboot where
-  required), or a Linux/macOS host with Docker. No Docker binaries, WSL
-  features or system settings were changed by this work.
+- Live Docker verification for PG-103/PG-104 is performed by the GitHub
+  Actions **Docker live checks** job; it passed, including signed patch
+  verification, `not_reproduced`, `inconclusive` timeout, network blocking,
+  fixed environment, non-root/read-only isolation and cleanup.
+- Local live Docker remains unavailable on this Windows host. A supported local
+  host needs an elevated install of Docker Desktop on Windows 10 22H2+ /
+  Windows 11 (with WSL2 or Hyper-V enabled and a reboot where required), or a
+  Linux/macOS host with Docker. No Docker binaries, WSL features or system
+  settings were changed by this work.
+- The standalone deliberately vulnerable demo and full clean-machine quickstart
+  walkthrough (PG-108) and the GitHub Action (PG-107) remain open.

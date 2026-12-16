@@ -7,10 +7,15 @@ the Docker runner. It uses a tiny local git repository and a locally available
 > **Verification status of this slice:** the CLI, ingestion, verdict, evidence
 > and signing paths are covered by automated tests. The Docker runner and
 > snapshot workspace are covered by unit tests with an injected fake Docker
-> command, but the development host had no Docker daemon, so the exact
-> container steps below have not been run live here. If Docker is unavailable,
-> `proofgate verify` exits `1` with a clear error. See
-> [ROADMAP.md](../ROADMAP.md#implementation-status).
+> command and by a live GitHub Actions job (`Docker live checks`, Docker
+> 29.4.2, digest-pinned `alpine`) exercising isolation, network blocking, fixed
+> environment, timeout cleanup, signed patch verification, `not_reproduced`
+> and `inconclusive` paths. The current Windows 10 1909 host cannot run Docker
+> Desktop without an OS update and elevation, so the exact commands below were
+> not run on this host; use a supported Docker host or CI. If Docker is
+> unavailable, `proofgate verify` exits `1` with a clear error. See
+> [ROADMAP.md](../ROADMAP.md#implementation-status) and
+> [ADR 0002](decisions/0002-private-github-remote-and-docker-host.md).
 
 ## Prerequisites
 
@@ -30,6 +35,19 @@ go vet ./...
 
 On Windows the binary is `bin\proofgate.exe`; use it wherever `proofgate`
 appears below.
+
+On a Docker-capable host you can run the same opt-in live tests used by CI:
+
+```sh
+docker pull alpine:3.20
+PROOFGATE_LIVE_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' alpine:3.20)"
+PROOFGATE_LIVE_IMAGE="$PROOFGATE_LIVE_IMAGE" go test -p 1 -v ./internal/sandbox ./internal/cli -run 'TestLive' -timeout 8m
+```
+
+Run the packages serially (`-p 1`): the cleanup assertions inspect containers
+labelled `proofgate.managed=true`, so parallel packages could see each other's
+in-flight containers. Without `PROOFGATE_LIVE_IMAGE`, these tests skip and the
+normal unit suite runs offline with the fake Docker command.
 
 ## 1. Generate a signing key
 

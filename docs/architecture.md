@@ -238,11 +238,15 @@ there is no telemetry.
 
 ## Scope of this slice and deferred work
 
-Implemented and tested at package/CLI level (with an injected fake runner for
-the Docker boundary): PG-101, PG-102, PG-105, PG-106. The Docker runner and
-snapshot workspace (PG-103/PG-104) are implemented and unit-tested, but this
-development host had no Docker daemon, so live-container acceptance and a
-deliberately vulnerable demo (PG-108) remain open. PG-107 (GitHub Action),
+Implemented and tested at package/CLI level: PG-101, PG-102, PG-105, PG-106.
+The Docker runner and snapshot workspace (PG-103/PG-104) are unit-tested with
+an injected fake Docker CLI and additionally live-tested by the GitHub Actions
+**Docker live checks** job on Ubuntu (Docker 29.4.2, digest-pinned `alpine`):
+isolation, network blocking, fixed environment, timeout cleanup, signed patch
+verification, `not_reproduced` and `inconclusive` paths all passed. The current
+Windows host cannot run Docker Desktop, so local live runs are unavailable; a
+standalone deliberately vulnerable demo and full clean-machine quickstart
+walkthrough (PG-108) remain open. PG-107 (GitHub Action),
 Dockerfile/Compose builds, image pulling, SQLite history, policy gating,
 retention, redaction hardening and optional agent completion are not in this
 slice. See [ROADMAP.md](../ROADMAP.md) for ticket status and acceptance

@@ -9,11 +9,11 @@ ProofGate is a vendor-neutral verification gate for AI-found vulnerability repor
 ## Current state
 
 - **Validation: not complete.** The owner explicitly directed development to start on 2026-12-15, overriding the Phase 0 gate without marking it passed. Interviews, labelled reports, pilot commitments and paid-buyer signals remain open. See [ADR 0001](docs/decisions/0001-owner-override-phase-0.md). The validation gate and kill criteria still apply.
-- **Code: early Go MVP slice exists.** Local git history contains PG-101 (CLI + config), PG-102 (report ingestion), PG-105 (verdict engine) and PG-106 (evidence + Ed25519 signing), plus the Docker sandbox runner and git snapshot workspace for PG-103/PG-104.
-- **Docker boundary: implemented, live container run not yet verified on this host.** The runner and workspace are tested against an injected fake Docker CLI; this development machine has no Docker daemon. Live-container acceptance for PG-103/104, a deliberately vulnerable demo (PG-108), and the GitHub Action (PG-107) remain open. Details are in the [implementation status](ROADMAP.md#implementation-status).
+- **Code: early Go MVP slice exists.** Local git history contains PG-101 (CLI + config), PG-102 (report ingestion), PG-103 (Docker sandbox), PG-104 (recipe execution), PG-105 (verdict engine) and PG-106 (evidence + Ed25519 signing).
+- **Docker boundary: implemented and live-validated in CI.** Unit tests use an injected fake Docker CLI, and the GitHub Actions **Docker live checks** job runs the real sandbox and signed CLI flow on Ubuntu with Docker 29.4.2 and an `alpine` image pinned by digest. It proves network isolation, no host-environment leakage, non-root/read-only isolation, timeout cleanup, `reproduced`/`not_reproduced`/`inconclusive` paths and signature verification. The standalone demo walkthrough (PG-108) and GitHub Action (PG-107) remain open.
 - **Machine-readable contract:** evidence-bundle schema `0.1.0` and a generated, sealed example bundle with Markdown summary and log artifacts under [`examples/`](examples/README.md).
-- **Repository and CI:** private GitHub repository at [`kdsmith18542/proofgate`](https://github.com/kdsmith18542/proofgate), `origin/main` pushed, and the GitHub Actions CI check passes. Creation and private visibility are recorded in [ADR 0002](docs/decisions/0002-private-github-remote-and-docker-host.md). No release, license or telemetry.
-- **Local Docker host:** native Docker Desktop is not installable on the current Windows 10 build 1909 host without an OS update and an elevated install. No system features were changed. Live Docker acceptance therefore remains open; details are in [ADR 0002](docs/decisions/0002-private-github-remote-and-docker-host.md).
+- **Repository and CI:** private GitHub repository at [`kdsmith18542/proofgate`](https://github.com/kdsmith18542/proofgate), `origin/main` pushed, and both GitHub Actions jobs (`Go checks`, `Docker live checks`) pass. Creation and private visibility are recorded in [ADR 0002](docs/decisions/0002-private-github-remote-and-docker-host.md). No release, license or telemetry.
+- **Local Docker host:** native Docker Desktop is not installable on the current Windows 10 build 1909 host without an OS update and an elevated install. No system features were changed; live checks run in GitHub Actions instead. Details are in [ADR 0002](docs/decisions/0002-private-github-remote-and-docker-host.md).
 
 ## What is implemented
 
@@ -24,12 +24,12 @@ ProofGate is a vendor-neutral verification gate for AI-found vulnerability repor
 | Report ingestion | Normalized JSON, Markdown, exported GitHub issue payload, exported GitHub advisory payload. No URL fetching; 4 MiB cap; strict metadata. |
 | Recipe normalization | `shell`, `go_test`, `command` argv recipes; runs 1–50; defaults and validation. |
 | Git snapshots | `git archive` of resolved commits into safe, read-only temp snapshots; no working-tree checkout; traversal/link rejection and limits. |
-| Docker sandbox | Ephemeral container, `--network=none`, `--read-only`, non-root `65534:65534`, all caps dropped, no-new-privileges, CPU/memory/PID/tmpfs/log limits, `--pull=never`, fixed container env only, no Docker socket, timeout cleanup. |
+| Docker sandbox | Ephemeral container, `--network=none`, `--read-only`, non-root `65534:65534`, all caps dropped, no-new-privileges, CPU/memory/PID/tmpfs/log limits, `--pull=never`, fixed container env only, no Docker socket, timeout cleanup. Live-tested in CI. |
 | Verdict engine | Deterministic exit-code classification; `reproduced`, `not_reproduced`, `needs_information`, `inconclusive`; explicit patch-check rules; mandatory limitations. |
 | Evidence bundles | Schema validation against embedded 0.1.0, redacted bounded log artifacts, deterministic `bundle_id`, Ed25519 signing/verification, Markdown summary, safe writes. |
-| Tests | Unit and CLI integration tests with an injected fake runner; shipped example verified by tests. Race/vet/gofmt checks pass locally (see below). |
+| Tests | Unit/CLI integration tests with an injected fake runner, opt-in live Docker tests, shipped-example verification and GitHub Actions `Go checks` + `Docker live checks`. Race/vet/gofmt checks pass locally (see below). |
 
-Not yet implemented: GitHub Action (PG-107), live Docker demo/quickstart validation (PG-103/104/108), Dockerfile/Compose builds and image pulling, SQLite history (PG-203/FR-10), policy gate (PG-202/FR-07), retention and full redaction hardening (PG-203/FR-08), optional agent-assisted completion (FR-09). Nothing in this slice generates exploits or tests live systems.
+Not yet implemented: GitHub Action (PG-107), a standalone deliberately vulnerable demo and full clean-machine quickstart walkthrough (PG-108), Dockerfile/Compose builds and image pulling, SQLite history (PG-203/FR-10), policy gate (PG-202/FR-07), retention and full redaction hardening (PG-203/FR-08), optional agent-assisted completion (FR-09). Nothing in this slice generates exploits or tests live systems.
 
 ## Quickstart
 
