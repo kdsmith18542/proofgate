@@ -1,0 +1,151 @@
+package cli
+
+import (
+	"fmt"
+	"io"
+	"strings"
+)
+
+const exitCodeHelp = `Exit codes (verify and patch-check):
+  0  reproduced
+  2  not_reproduced
+  3  needs_information (incomplete or malformed input; no bundle is written)
+  4  inconclusive
+  1  usage, configuration, I/O, Docker or other operational error
+`
+
+func printUsage(w io.Writer) {
+	fmt.Fprint(w, `ProofGate — reproducible evidence before human triage.
+
+Usage:
+  proofgate verify [flags]            run the recipe against base, and against a patch when present
+  proofgate patch-check [flags]       same, but require a candidate patch (subject.head_commit)
+  proofgate bundle verify [flags]     validate bundle schema, bundle_id and optional Ed25519 signature
+  proofgate keygen [flags]            generate an Ed25519 signing key pair
+  proofgate version                   print version and commit
+  proofgate help [command]            show general or command help
+
+Run "proofgate help verify" for verification inputs and flags.
+
+Security: a reproducer is untrusted code. ProofGate only executes it through
+the Docker runner with no network, a read-only root filesystem, a non-root
+user, dropped capabilities, resource limits and no host secrets or Docker
+socket. It never executes a reproducer on the host. Use only repositories and
+reports you are authorized to test.
+
+`+exitCodeHelp)
+}
+
+func printVerifyUsage(w io.Writer, command string) {
+	requiredPatch := ""
+	if command == "patch-check" {
+		requiredPatch = " (subject.head_commit is required)"
+	}
+	fmt.Fprintf(w, `Usage:
+  proofgate %s --report FILE [flags]
+
+Runs the report's reproducer in an ephemeral, network-isolated Docker container
+against the base commit and, when subject.head_commit is present, against that
+patched commit%s. Writes bundle.json, bundle.md and bounded logs.
+
+Inputs and flags:
+  --report FILE        Report to verify: normalized JSON, Markdown with a fenced
+                       "proofgate" metadata block, exported GitHub issue payload,
+                       or exported GitHub advisory payload.
+  --repo DIR           Local git repository holding the claimed commits.
+                       Default: the current directory.
+  --image REF          Override subject.base_image. Must be digest-pinned:
+                       repo@sha256:<64 hex>, or a local sha256:<64 hex> image ID.
+                       No pull is attempted; pull explicitly first if missing.
+  --runs N             Override runs_per_phase (1-50). Precedence: --runs,
+                       report recipe, config runs_per_phase.
+  --out DIR            Exact output directory. Default:
+                       <config output_dir>/<bundle_id>/.
+  --config FILE        YAML config file. Default: ./proofgate.yml (or
+                       proofgate.yaml) when present, otherwise built-in defaults.
+  --sign-key FILE      Ed25519 private key in PKCS#8 PEM to sign the bundle.
+                       Without it the bundle is sealed and valid but unsigned.
+  -h, --help           Show this help.
+
+Configuration keys (proofgate.yml): version, runs_per_phase, timeout_seconds,
+memory_mb, cpu_millis, pids_limit, tmpfs_mb, log_limit_bytes,
+log_excerpt_bytes, output_dir. Unknown keys are rejected.
+
+%s
+The Docker daemon must be reachable and the image must already exist locally.
+ProofGate does not pull, build or test live third-party systems.
+`, command, requiredPatch, exitCodeHelp)
+}
+
+func printBundleUsage(w io.Writer) {
+	fmt.Fprint(w, `Usage:
+  proofgate bundle verify --bundle FILE [--public-key FILE]
+
+Validates an evidence bundle against schema 0.1.0, recomputes its
+deterministic bundle_id, and — when --public-key is supplied — requires and
+verifies its Ed25519 signature. Without a public key, the signature (if any)
+is reported as NOT verified. Exit 0 means schema/bundle-ID consistency checks
+passed (and the signature was verified when a key was supplied); 1 means
+verification failed.
+
+Flags:
+  --bundle FILE        Path to bundle.json. Required.
+  --public-key FILE    Ed25519 public key in SubjectPublicKeyInfo PEM.
+  -h, --help           Show this help.
+`)
+}
+
+func printKeygenUsage(w io.Writer) {
+	fmt.Fprint(w, `Usage:
+  proofgate keygen [--out DIR]
+
+Generates an Ed25519 key pair for signing evidence bundles and writes:
+  <DIR>/ed25519-private.pem   PKCS#8 private key, mode 0600
+  <DIR>/ed25519-public.pem    PKIX public key, mode 0644
+
+Flags:
+  --out DIR            Output directory. Default: .proofgate/keys (gitignored).
+  -h, --help           Show this help.
+
+Never commit or share the private key. Back it up if signed bundles must be
+verifiable later; losing it does not invalidate existing bundles, but prevents
+new bundles from being signed with the same key.
+`)
+}
+
+func runHelp(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		printUsage(stdout)
+		return ExitOK
+	}
+	switch args[0] {
+	case "verify":
+		printVerifyUsage(stdout, "verify")
+	case "patch-check":
+		printVerifyUsage(stdout, "patch-check")
+	case "bundle":
+		if len(args) > 1 && args[1] == "verify" {
+			printBundleUsage(stdout)
+		} else {
+			printBundleUsage(stdout)
+		}
+	case "keygen":
+		printKeygenUsage(stdout)
+	case "help":
+		printUsage(stdout)
+	case "version":
+		fmt.Fprintln(stdout, "Usage: proofgate version")
+	default:
+		return usageError(stderr, "unknown help topic %q", strings.Join(args, " "))
+	}
+	return ExitOK
+}
+
+func hasHelpFlag(args []string) bool {
+	for _, a := range args {
+		if a == "-h" || a == "--help" || a == "-help" {
+			return true
+		}
+	}
+	return false
+}
