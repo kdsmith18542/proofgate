@@ -1,0 +1,78 @@
+name: ProofGate demo (label or manual dispatch)
+
+# This is a demo caller for the root action.yml. It verifies either:
+#   - an issue/PR payload fetched when the issue is labeled proofgate:verify
+#     (comments are posted for label-triggered demo runs); or
+#   - a manually dispatched report path, or an issue-number with event-issue.
+# The action itself defaults comment to false; manual dispatch here does too.
+
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      report:
+        description: Path to a report file. Leave empty when event-issue is true.
+        required: false
+        type: string
+        default: ''
+      issue-number:
+        description: Issue or PR number for event-issue and/or comment.
+        required: false
+        type: string
+        default: ''
+      event-issue:
+        description: Fetch the issue/PR payload with gh api and use it as the report.
+        required: false
+        type: boolean
+        default: false
+      comment:
+        description: Post the bundle summary as an issue/PR comment.
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  proofgate:
+    name: Verify report
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'proofgate:verify' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository and history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Pull demo image and pin its digest
+        id: image
+        run: |
+          docker pull alpine:3.20
+          image="$(docker image inspect --format '{{index .RepoDigests 0}}' alpine:3.20)"
+          test -n "$image"
+          echo "image=$image"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Run ProofGate action
+        id: proofgate
+        uses: ./
+        with:
+          report: ${{ inputs.report }}
+          repo: .
+          image: ${{ steps.image.outputs.image }}
+          event-issue: ${{ github.event_name == 'issues' || inputs.event-issue }}
+          issue-number: ${{ inputs.issue-number }}
+          comment: ${{ github.event_name == 'issues' || inputs.comment }}
+          artifact-name: proofgate-demo-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Show ProofGate outputs
+        run: |
+          echo "verdict=${{ steps.proofgate.outputs.verdict }}"
+          echo "exit-code=${{ steps.proofgate.outputs.exit-code }}"
+          echo "bundle-path=${{ steps.proofgate.outputs.bundle-path }}"
+          echo "artifact-url=${{ steps.proofgate.outputs.artifact-url }}"
+          echo "comment-posted=${{ steps.proofgate.outputs.comment-posted }}"

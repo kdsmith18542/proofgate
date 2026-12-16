@@ -1,0 +1,166 @@
+# GitHub Action
+
+The root [`action.yml`](../action.yml) is a composite GitHub Action that runs
+`proofgate verify`, uploads the complete evidence directory as an artifact, and
+optionally posts the rendered `bundle.md` as an issue or pull-request comment.
+**Commenting is off by default and must be explicitly enabled.**
+
+This is the PG-107 implementation. It is demonstrated live by
+[`.github/workflows/proofgate-demo.yml`](../.github/workflows/proofgate-demo.yml)
+on the private repository: a manually dispatched run verifies an issue payload
+with no comment, then labeling the issue `proofgate:verify` runs the action
+again, uploads the artifact and posts the opt-in comment.
+
+## Requirements
+
+- A **Linux runner** with Docker (for example `ubuntu-latest`); Docker is the
+  sandbox, so the action never executes a reproducer on the runner host.
+- The workflow must check out the target repository with enough history for the
+  claimed `base_commit`/`head_commit` (use `fetch-depth: 0`).
+- The image must already exist on the runner when ProofGate runs. The action
+  never pulls or builds images — pull the digest-pinned image explicitly in a
+  previous step.
+- `jq`, `gh` and `bash` are available on GitHub-hosted Ubuntu runners. The
+  action builds its own `proofgate` binary from the action repository with
+  Go 1.25.x.
+- Permissions: `contents: read`; add `issues: write` for issue comments (or
+  `pull-requests: write` for PR comments) and for fetching an event issue. If
+  you enable signing, the private key must be available to the job (normally a
+  secret written to a file) and must never be printed or committed.
+
+While this repository is private, only workflows with access to it can
+reference the action. Public use requires making the repository public or
+otherwise granting access.
+
+## Inputs
+
+| Input | Default | Meaning |
+|---|---|---|
+| `report` | `''` | Path to a report file (normalized JSON, Markdown with a `proofgate` block, or exported GitHub payload). Leave empty when `event-issue` is `true`. |
+| `event-issue` | `'false'` | Fetch the triggering issue/PR with `gh api` and use that payload as the report. Requires an issue/PR number. |
+| `repo` | `'.'` | Local git repository containing the claimed commits. |
+| `image` | `''` | Digest-pinned image override. The image must already exist locally. |
+| `config` | `''` | Optional `proofgate.yml` path. |
+| `runs` | `''` | Optional `runs_per_phase` override (1–50). |
+| `sign-key` | `''` | Optional Ed25519 private-key PEM path used to sign the bundle. |
+| `issue-number` | `''` | Issue/PR number for `event-issue` or `comment` when the event does not already carry one (for example manual dispatch). |
+| `comment` | `'false'` | Post `bundle.md` as an issue/PR comment. **Off by default.** |
+| `github-token` | `github.token` | Token used only for issue fetch/comment. Grant only the permissions needed. |
+| `output-dir` | `'proofgate-evidence'` | Directory for `bundle.json`, `bundle.md` and `logs/`; relative paths are under the workspace. |
+| `artifact-name` | `'proofgate-evidence'` | Uploaded artifact name. Override when one workflow runs multiple verifications. |
+| `retention-days` | `'7'` | Artifact retention in days. |
+| `fail-on-not-reproduced` | `'false'` | When `true`, fail the action on `not_reproduced`. |
+
+For an issue label event, `event-issue: true` reads the issue payload, including
+its title/body/URL, and expects a `proofgate` metadata block in the issue body
+(see [report formats](../examples/reports/README.md)). The ProofGate action
+never comments by itself unless `comment` is `true`.
+
+## Outputs
+
+| Output | Meaning |
+|---|---|
+| `verdict` | `reproduced`, `not_reproduced`, `needs_information` or `inconclusive` |
+| `exit-code` | CLI exit code: 0 reproduced, 2 not_reproduced, 3 needs_information, 4 inconclusive, 1 operational error |
+| `bundle-path` | Absolute path to `bundle.json` when a bundle exists |
+| `summary-path` | Absolute path to `bundle.md` when a bundle exists |
+| `artifact-url` | URL of the uploaded evidence artifact |
+| `comment-posted` | `'true'` only when the opt-in comment was posted |
+
+## Result semantics
+
+The action separates “verification ran and produced evidence” from policy:
+
+- Exit 0 (`reproduced`), 2 (`not_reproduced`) and 4 (`inconclusive`) all produce
+  a bundle, upload the artifact and succeed by default. Use the `verdict` /
+  `exit-code` outputs or `fail-on-not-reproduced: true` for stricter gating.
+- Exit 3 (`needs_information`) and exit 1 (operational error) produce no bundle;
+  the action fails so the missing evidence is visible. Review the job log and
+  the report/recipe/image configuration.
+- `not_reproduced` is **not** “false” and never triggers auto-closing or public
+  accusation. The bundle and comment carry the scope limitations.
+- Artifact upload and the optional comment happen only after the bundle passes
+  schema/bundle-ID consistency verification.
+- A `not_reproduced` or `inconclusive` verdict does not mark a patch as passed.
+  Patch state is in `bundle.json` (`patch_check.passed`).
+
+## Caller workflow: label or manual dispatch
+
+```yaml
+name: ProofGate verify
+
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      report:
+        description: Path to a report file
+        required: false
+        type: string
+        default: ''
+      issue-number:
+        description: Issue/PR number for event-issue or comment
+        required: false
+        type: string
+        default: ''
+      event-issue:
+        description: Use the issue/PR payload as the report
+        required: false
+        type: boolean
+        default: false
+      comment:
+        description: Post the bundle summary as a comment
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write          # needed to fetch the issue and post the opt-in comment
+
+jobs:
+  proofgate:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.label.name == 'proofgate:verify'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Pull the pinned image (operator network action; ProofGate never pulls)
+        run: docker pull ghcr.io/example/your-image@sha256:<64 hex>
+      - uses: kdsmith18542/proofgate@main
+        with:
+          report: ${{ inputs.report }}
+          repo: .
+          image: ghcr.io/example/your-image@sha256:<64 hex>
+          event-issue: ${{ github.event_name == 'issues' || inputs.event-issue }}
+          issue-number: ${{ inputs.issue-number }}
+          comment: ${{ github.event_name == 'issues' || inputs.comment }}
+```
+
+The label-trigger branch uses the issue body as the report; the issue must
+contain the `proofgate` metadata block. The manual-dispatch branch can pass a
+checked-out `report` path, or `issue-number` plus `event-issue: true`.
+`comment` is explicitly opt-in: the label branch above enables it for the demo
+only; manual dispatch defaults it off.
+
+## Live demo workflow
+
+[`.github/workflows/proofgate-demo.yml`](../.github/workflows/proofgate-demo.yml)
+is a runnable caller for this repository:
+
+- On manual dispatch it can verify a report path, or (as exercised) an existing
+  issue by number with `event-issue: true`; `comment` defaults to `false`.
+- Labeling an issue `proofgate:verify` triggers the same job with
+  `event-issue: true` and the opt-in comment enabled.
+- It pulls `alpine:3.20`, pins the resulting digest, checks out full history,
+  and runs the local `./` action. A demo issue body chooses a base commit that
+  lacks `action.yml` and a head commit that contains it, so the recipe
+  fails-before/passes-after.
+
+Do not reuse the demo issue as a real vulnerability report: it is synthetic and
+the recipe only checks for the presence of an action file.
