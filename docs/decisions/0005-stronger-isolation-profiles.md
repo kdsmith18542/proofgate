@@ -61,3 +61,8 @@ fail-closed profile.
   under gVisor; operators should validate `runsc` on their own host.
 - Firecracker/Kata or other stronger backends can be added later as additional
   explicit profiles without silently changing `docker`.
+- CI run `49899990458` passed Go checks with the new fake-Docker tests. Its
+  Docker live job was blocked before tests by Docker Hub 429/authentication
+  errors while pulling the test image, so live gVisor validation remains
+  pending on a host with `runsc` and the prior run `49893579267` remains the
+  last Docker live check pass for unchanged sandbox behavior.
