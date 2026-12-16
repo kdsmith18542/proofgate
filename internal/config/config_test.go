@@ -64,6 +64,12 @@ func TestDecodeRejectsUnknownFieldsAndMultipleDocuments(t *testing.T) {
 		"build_timeout_seconds: 86401\n",
 		"isolation: firecracker\n",
 		"isolation: \"\"\n",
+		"isolation: other\n",
+		"isolation: other\ncontainer_runtime: \"\"\n",
+		"isolation: other\ncontainer_runtime: \"-bad\"\n",
+		"isolation: gvisor\ncontainer_runtime: runsc\n",
+		"isolation: docker\ncontainer_runtime: runsc\n",
+		"isolation: docker_rootless\ncontainer_runtime: runsc\n",
 		"output_dir: \"\"\n",
 		"retention_days: -1\n",
 		"retention_days: 3651\n",
@@ -73,6 +79,29 @@ func TestDecodeRejectsUnknownFieldsAndMultipleDocuments(t *testing.T) {
 	for _, in := range cases {
 		if _, err := Decode([]byte(in)); err == nil {
 			t.Errorf("Decode(%q) succeeded; want error", in)
+		}
+	}
+}
+
+func TestDecodeIsolationProfiles(t *testing.T) {
+	valid := []struct {
+		yaml        string
+		isolation   string
+		runtimeName string
+	}{
+		{"isolation: docker\n", "docker", ""},
+		{"isolation: docker_rootless\n", "docker_rootless", ""},
+		{"isolation: gvisor\n", "gvisor", ""},
+		{"isolation: other\ncontainer_runtime: kata-runtime\n", "other", "kata-runtime"},
+	}
+	for _, tc := range valid {
+		cfg, err := Decode([]byte(tc.yaml))
+		if err != nil {
+			t.Errorf("Decode(%q): %v", tc.yaml, err)
+			continue
+		}
+		if cfg.Isolation != tc.isolation || cfg.ContainerRuntime != tc.runtimeName {
+			t.Errorf("Decode(%q) = isolation %q runtime %q", tc.yaml, cfg.Isolation, cfg.ContainerRuntime)
 		}
 	}
 }

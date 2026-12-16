@@ -49,7 +49,7 @@ optional --assist + policy allowlist + BYO key ──▶ operator model endpoint
    └──────────────────────── action log ◀─────────────────────────┘
                               │ run/recipe actions only
 operator's Docker daemon ──explicit pull/build────────▶ local digest/ID
-                           ──runtime preflight (gvisor)─▶ runsc must exist, else fail closed
+                           ──isolation preflight───────▶ runtime/rootless must verify, else fail closed
                            ──hardened docker run──────▶ untrusted container
                                                         │
                                                        logs (capped, redacted)
@@ -69,7 +69,7 @@ verification executes a command on the host or invokes a shell.
 
 | Threat | Current control | Residual risk / limit |
 |---|---|---|
-| Host execution via report/reproducer | Recipes are argv arrays, never shell-interpolated on the host. The host runs only `git` read operations, `docker`, and ProofGate itself. The reproducer is passed after the image/entrypoint to `docker run`. No host fallback runner exists. Optional `isolation: gvisor` / `--isolation gvisor` passes `--runtime=runsc` to every verification and assistant sandbox container after confirming the daemon lists `runsc`, and records `environment.isolation: gvisor`; unavailable/malformed runtime info fails closed with no fallback. | A Docker/kernel/container-runtime escape or compromised Docker CLI/runtime could still reach the host. Default `docker`/runc is not a hostile-code boundary for a targeted kernel exploit; gVisor is optional defense in depth, not a certification, and is not live-validated in CI. Image build `RUN` steps still use the Docker builder's runtime. |
+| Host execution via report/reproducer | Recipes are argv arrays, never shell-interpolated on the host. The host runs only `git` read operations, `docker`, and ProofGate itself. The reproducer is passed after the image/entrypoint to `docker run`. No host fallback runner exists. Optional isolation profiles fail closed before snapshots/image work/assistant calls/runs: `gvisor` requires daemon runtime `runsc` and passes `--runtime=runsc`; `docker_rootless` requires `name=rootless` in daemon SecurityOptions with no `--runtime` flag; `other` requires a safe daemon-registered `container_runtime` (e.g. `kata-runtime`) and passes `--runtime=<name>`. Bundles record `environment.isolation` and profile-specific limitations; invalid combos/missing runtime/rootless data or unverifiable runners exit 1 with no bundle and no fallback. | A Docker/kernel/container-runtime escape or compromised Docker CLI/daemon/runtime could still reach the host. Default `docker`/runc is not a hostile-code boundary for a targeted kernel exploit; gVisor/rootless/custom runtimes are optional defense in depth, not certifications, and are not live-validated in CI. `other` verifies runtime registration only, not the underlying implementation/configuration. Image build `RUN` steps still use the Docker builder's runtime. |
 | Command/argument injection into Docker flags | Image references must be digest-pinned and are validated by `internal/imagepin`; command arguments are separate argv elements; working directories must be clean absolute POSIX paths without traversal or control characters; snapshot paths are generated temp paths. | The Docker daemon still receives full control over its containers by design. A recipe can run any command allowed by the image. |
 | Network exfiltration or fetching | Verification containers run with `--network=none` and `--pull=never`; no host environment is passed into the container and no Docker socket is mounted. Images are never pulled implicitly: `--pull` is an explicit operator action for a digest-pinned `repo@sha256:...` reference. Dockerfile builds pass `--network=none` to `docker build` by default; `--allow-build-network` is an explicit opt-in recorded in the CLI output and the build definition is operator-supplied. No `--build-arg`, `--secret`, `--ssh` or host-network entitlement is passed to the build. Agent-run commands use the same sandbox runner and cannot override the network mode. The optional assistant model call is the only external HTTP call in the tool: it happens only with explicit `--assist` plus policy/key, uses the operator-supplied endpoint (HTTPS, or HTTP only for loopback), ignores environment proxies and refuses redirects. | Docker may still resolve a missing `FROM` base image through the daemon/registry unless it is present locally; that base image is a trusted input. A preloaded network proxy/plugin at the daemon level is trusted. `--allow-build-network` weakens only the build step; verification containers and agent-run commands remain `--network=none`. The opted-in assistant HTTP request leaves the host to the operator's chosen endpoint; provider logging/retention is outside ProofGate. |
 | Image build/pull definitions (FR-02) | Build sources come only from operator CLI flags/config (`--dockerfile`, `--build-context`, `--compose-file`, `--compose-service`, `--devcontainer`, `--pull`) — never from the untrusted report. Compose parsing extracts only the selected service's build `context`/`dockerfile`/`target` or digest-pinned `image`; runtime Compose settings and unsupported build keys fail closed. devcontainer.json is parsed as a strict JSONC subset (`name`, `image`, `build {dockerfile, context, target}`, single `dockerComposeFile` + `service`); features, mounts, runArgs, lifecycle commands and build args/cacheFrom fail closed. Build network is disabled by default, build output is bounded/redacted to `logs/build.log`, and the resolved local image ID or pinned digest is recorded in `subject.base_image_digest`. | `docker build` executes Dockerfile `RUN` instructions on the operator's Docker builder, not inside the verification container, and the build context can contain/read host files chosen by the operator. A malicious or careless Dockerfile/context is outside the sandbox boundary; review trusted build definitions, use a minimal context and never put secrets in it. `--allow-build-network` permits network access during build RUN steps. The recorded image ID is content identity, not provenance or a signature. |
@@ -121,12 +121,15 @@ verification executes a command on the host or invokes a shell.
 - Review the recipe and expected exit codes before trusting a verdict. This
   slice uses exit-code expectations, not semantic exploit proofs.
 - Keep Docker, the host kernel, container runtimes and the Go toolchain
-  patched. On a host where stronger isolation is available, set `isolation:
-  gvisor` (or `--isolation gvisor`) and verify that `runsc` is registered; the
-  run fails closed with no fallback if it is missing. gVisor is defense in
-  depth, not a certificate; Firecracker/Kata, rootless Docker detection and
-  runtime attestation are not implemented. Image builds remain on the Docker
-  builder regardless of the verification isolation profile.
+  patched. On a host where stronger isolation is available, set `isolation`:
+  `gvisor` (requires daemon runtime `runsc`), `docker_rootless` (requires the
+  daemon to report `name=rootless` in SecurityOptions), or `other` with
+  `container_runtime` naming a daemon-registered runtime such as
+  `kata-runtime`. Preflights fail closed with no fallback. These are defense
+  in depth, not certificates; ProofGate does not install/configure backends,
+  provide direct Firecracker/Kubernetes execution, detect rootless mode by
+  socket ownership or attest runtime identity. Image builds remain on the
+  Docker builder regardless of the verification isolation profile.
 
 ## Explicitly out of scope in this slice
 
@@ -136,9 +139,11 @@ verification executes a command on the host or invokes a shell.
   untrusted Dockerfile builds inside the hardened verification container, and
   container image provenance/SBOM checks.
 - Hard guarantees against kernel/container escape, side-channel isolation,
-  GPU/device access, host filesystem isolation from a compromised daemon, and
-  Firecracker/Kata/rootless Docker/Kubernetes execution or runtime attestation.
-  The optional gVisor/runsc profile is defense in depth only.
+  GPU/device access, host filesystem isolation from a compromised daemon,
+  backend installation/configuration, direct Firecracker/Kubernetes execution
+  or runtime attestation. The optional gVisor/rootless/custom-runtime profiles
+  are defense in depth only; custom runtimes are registered with Docker by the
+  operator.
 - Implicit/default LLM use, built-in model providers or SDKs, streaming or
   arbitrary tool-calling APIs, network access for agent-run commands, automatic
   application of a proposed recipe outside normal verification, automatic

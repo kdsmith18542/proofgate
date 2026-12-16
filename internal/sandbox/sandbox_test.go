@@ -49,9 +49,10 @@ type fakeDocker struct {
 	versionStderr string
 	versionExit   int
 
-	infoOutput string
-	infoStderr string
-	infoExit   int
+	infoOutput      string
+	isolationOutput string
+	infoStderr      string
+	infoExit        int
 
 	runStdout string
 	runStderr string
@@ -81,8 +82,12 @@ func (f *fakeDocker) command(ctx context.Context, name string, args ...string) *
 		}
 		env = append(env, "FAKE_DOCKER_STDOUT="+out, "FAKE_DOCKER_STDERR="+f.versionStderr, "FAKE_DOCKER_EXIT="+strconv.Itoa(f.versionExit))
 	case "info":
+		out := f.infoOutput
+		if len(args) > 2 && args[2] == "{{json .SecurityOptions}}" {
+			out = f.isolationOutput
+		}
 		env = append(env,
-			"FAKE_DOCKER_STDOUT="+f.infoOutput,
+			"FAKE_DOCKER_STDOUT="+out,
 			"FAKE_DOCKER_STDERR="+f.infoStderr,
 			"FAKE_DOCKER_EXIT="+strconv.Itoa(f.infoExit),
 		)
@@ -310,6 +315,47 @@ func TestCheckRuntime(t *testing.T) {
 	none := &fakeDocker{infoOutput: `{}`}
 	if err := NewDocker(&Options{Command: none.command}).CheckRuntime(context.Background(), "runsc"); err == nil || !strings.Contains(err.Error(), "none reported") {
 		t.Fatalf("empty runtimes error = %v", err)
+	}
+}
+
+func TestCheckRootless(t *testing.T) {
+	rootless := &fakeDocker{isolationOutput: `["name=seccomp,profile=builtin","name=rootless"]`}
+	r := NewDocker(&Options{Command: rootless.command})
+	if err := r.CheckRootless(context.Background()); err != nil {
+		t.Fatalf("CheckRootless: %v", err)
+	}
+	calls := rootless.calls()
+	if len(calls) != 1 || len(calls[0]) < 4 || calls[0][1] != "info" || calls[0][2] != "--format" || calls[0][3] != "{{json .SecurityOptions}}" {
+		t.Fatalf("rootless check argv = %v", calls)
+	}
+	rootful := &fakeDocker{isolationOutput: `["name=seccomp,profile=builtin","name=apparmor"]`}
+	if err := NewDocker(&Options{Command: rootful.command}).CheckRootless(context.Background()); err == nil || !strings.Contains(err.Error(), "did not report rootless mode") || !strings.Contains(err.Error(), "name=apparmor") {
+		t.Fatalf("rootful error = %v", err)
+	}
+	none := &fakeDocker{isolationOutput: `[]`}
+	if err := NewDocker(&Options{Command: none.command}).CheckRootless(context.Background()); err == nil || !strings.Contains(err.Error(), "none reported") {
+		t.Fatalf("empty security options error = %v", err)
+	}
+	garbled := &fakeDocker{isolationOutput: `not-json`}
+	if err := NewDocker(&Options{Command: garbled.command}).CheckRootless(context.Background()); err == nil || !strings.Contains(err.Error(), "parse docker security options") {
+		t.Fatalf("garbled security options error = %v", err)
+	}
+	fail := &fakeDocker{infoExit: 1, infoStderr: "daemon unavailable"}
+	if err := NewDocker(&Options{Command: fail.command}).CheckRootless(context.Background()); err == nil || !strings.Contains(err.Error(), "daemon unavailable") {
+		t.Fatalf("rootless check failure error = %v", err)
+	}
+}
+
+func TestValidateRuntimeName(t *testing.T) {
+	for _, valid := range []string{"runc", "runsc", "kata-runtime", "kata_qemu.v2"} {
+		if err := ValidateRuntimeName(valid); err != nil {
+			t.Errorf("ValidateRuntimeName(%q) = %v", valid, err)
+		}
+	}
+	for _, invalid := range []string{"", "-runc", "run sc", "a/b", "runsc\n", strings.Repeat("a", 129)} {
+		if err := ValidateRuntimeName(invalid); err == nil {
+			t.Errorf("ValidateRuntimeName(%q) succeeded; want error", invalid)
+		}
 	}
 }
 

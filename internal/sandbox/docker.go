@@ -153,6 +153,51 @@ func (r *DockerRunner) CheckRuntime(ctx context.Context, runtimeName string) err
 	return fmt.Errorf("docker runtime %q is not available on this daemon (available: %s)", runtimeName, available)
 }
 
+// CheckRootless verifies that the Docker daemon reports rootless mode in its
+// SecurityOptions. It fails closed rather than allowing a rootless-isolation
+// request to run on a rootful daemon.
+func (r *DockerRunner) CheckRootless(ctx context.Context) error {
+	timeout := r.checkTimeout
+	if timeout <= 0 {
+		timeout = defaultCheckTimeout
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	cmd := r.command(checkCtx, r.binary, "info", "--format", "{{json .SecurityOptions}}")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if errors.Is(checkCtx.Err(), context.DeadlineExceeded) {
+			return fmt.Errorf("docker rootless check timed out after %s; is the Docker daemon running?", timeout)
+		}
+		if ctx.Err() != nil {
+			return fmt.Errorf("docker rootless check canceled: %w", ctx.Err())
+		}
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return fmt.Errorf("docker rootless check failed: %s", msg)
+	}
+	raw := strings.TrimSpace(stdout.String())
+	var options []string
+	if err := json.Unmarshal([]byte(raw), &options); err != nil {
+		return fmt.Errorf("parse docker security options: %w", err)
+	}
+	for _, option := range options {
+		if strings.TrimSpace(option) == "name=rootless" {
+			return nil
+		}
+	}
+	listed := strings.Join(options, ", ")
+	if listed == "" {
+		listed = "none reported"
+	}
+	return fmt.Errorf("docker daemon did not report rootless mode in SecurityOptions (%s)", listed)
+}
+
 // Run executes spec in a fresh container. A recipe exit that matches neither
 // Docker infrastructure error convention (125) nor a client failure is
 // returned as Result.ExitCode with a nil error. A per-run timeout produces
@@ -378,6 +423,12 @@ func normalizeSpec(spec Spec) (Spec, error) {
 		return Spec{}, fmt.Errorf("log limit must be between 1 and %d bytes, got %d", maxLogLimitBytes, spec.LogLimitBytes)
 	}
 	return spec, nil
+}
+
+// ValidateRuntimeName reports whether name is a safe Docker runtime name that
+// can be passed as a single --runtime=... argv element.
+func ValidateRuntimeName(name string) error {
+	return validateRuntimeName(name)
 }
 
 func validateRuntimeName(name string) error {

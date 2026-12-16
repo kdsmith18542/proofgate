@@ -81,3 +81,9 @@ type Runner interface {
 type RuntimeChecker interface {
 	CheckRuntime(ctx context.Context, runtimeName string) error
 }
+
+// RootlessChecker is implemented by runners that can verify the Docker daemon
+// reports rootless mode before any sandbox run starts.
+type RootlessChecker interface {
+	CheckRootless(ctx context.Context) error
+}

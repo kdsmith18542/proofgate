@@ -356,36 +356,55 @@ Behavior and requirements:
   The assistant log is still written. No real external provider is called by
   the test suite; tests use mocked local HTTP endpoints and fake sandboxes.
 
-## 8. Optional stronger isolation (gVisor/runsc)
+## 8. Optional stronger isolation profiles
 
 The default `isolation: docker` uses the Docker daemon's default runtime.
-On a host where gVisor's `runsc` runtime is registered with Docker, opt in with
-the flag or config:
+Choose a stricter profile by flag or config:
 
 ```sh
+# gVisor via the Docker runsc runtime
 proofgate verify --report report.json --repo "$DEMO" --image "$IMAGE" \
   --isolation gvisor --out out
+
+# Rootless Docker daemon (verified via daemon SecurityOptions)
+proofgate verify --report report.json --repo "$DEMO" --image "$IMAGE" \
+  --isolation docker_rootless --out out
+
+# Any runtime registered with the Docker daemon (for example Kata)
+proofgate verify --report report.json --repo "$DEMO" --image "$IMAGE" \
+  --isolation other --container-runtime kata-runtime --out out
 ```
 
 ```yaml
 # proofgate.yml
-isolation: gvisor
+isolation: other
+container_runtime: kata-runtime
 ```
 
 Behavior:
 
-- Before snapshots, image work, assistant calls or any run, ProofGate queries
-  `docker info --format '{{json .Runtimes}}'` and requires `runsc`. Missing,
-  malformed or inaccessible runtime data exits `1` with no bundle; there is no
-  silent fallback to runc.
-- Verification containers and assistant-run sandbox commands receive
-  `--runtime=runsc`; the bundle records `environment.isolation: "gvisor"` and a
-  defense-in-depth limitation. Default `docker` runs omit `--runtime` and
-  record `environment.isolation: "docker"`.
-- Image build `RUN` steps still execute on the Docker builder, not under the
-  verification runtime. Firecracker/Kata, rootless Docker detection and
-  runtime attestation are not implemented. The gVisor path is unit-tested with
-  a fake Docker CLI; validate `runsc` on your host before relying on it.
+- `gvisor` requires `runsc` in
+  `docker info --format '{{json .Runtimes}}'` and passes `--runtime=runsc`.
+- `docker_rootless` requires `name=rootless` in
+  `docker info --format '{{json .SecurityOptions}}'` and adds no `--runtime`
+  flag.
+- `other` requires `--container-runtime NAME` (or config `container_runtime`),
+  requires the runtime in the daemon's `.Runtimes`, and passes
+  `--runtime=<name>`.
+- `container_runtime` is rejected with `docker`, `docker_rootless` and
+  `gvisor`. All preflights run before snapshots, image work, assistant calls or
+  any run; missing/malformed data, rootful daemons, unavailable runtimes or
+  runners that cannot verify exit `1` with no bundle and no silent fallback.
+- Verification and assistant-run containers receive the selected runtime where
+  applicable; bundles record `environment.isolation` (`docker`,
+  `docker_rootless`, `gvisor` or `other`) plus a profile-specific limitation.
+  Default `docker` runs omit `--runtime`.
+- Image build `RUN` steps still execute on the Docker builder. ProofGate does
+  not install/configure runtimes, implement direct Firecracker/Kubernetes
+  execution, detect rootless mode by socket ownership or attest runtime
+  identity; custom runtimes are operator-registered. These paths are
+  unit-tested with a fake Docker CLI; validate them on your host before relying
+  on them.
 
 ## Exit codes
 
@@ -417,6 +436,7 @@ log_limit_bytes: 1048576
 log_excerpt_bytes: 4096
 build_timeout_seconds: 600
 isolation: docker
+container_runtime: ""
 output_dir: .proofgate/runs
 history_path: .proofgate/history.db
 retention_days: 90
@@ -475,8 +495,8 @@ routing and non-accusatory follow-up comments. See [policy.md](policy.md) and
 | `--assist` error / missing flags | `--assist` needs `--assist-policy`, `--assist-endpoint`, `--assist-model` and `--assist-key-file`; the policy source/repo must match exactly. Reports with a recipe ignore the assistant. |
 | Assistant `needs_information` / exit 3 | The model returned `stop` or no valid recipe within `max_steps`. Review the standalone assistant log; no bundle was written. |
 | `assistant failed` / exit 1 | The model endpoint was unreachable, returned non-HTTP-200/malformed/oversized data, timed out, or redirected. Check the endpoint policy, key file and `request_timeout_seconds`; the action log is still written. |
-| `requested isolation "gvisor" ... is not available` / exit 1 | The Docker daemon does not list `runsc`. Register/install the gVisor Docker runtime or use `--isolation docker`; ProofGate never silently falls back. |
-| `--isolation` / `isolation` error | Only `docker` and `gvisor` are accepted; `firecracker`, `kata`, rootless detection and attestation are not implemented in this slice. |
+| `requested isolation ... is not available` / exit 1 | The requested runtime or rootless state was not reported by the Docker daemon. Register/install the runtime (or use a rootless daemon) or use `--isolation docker`; ProofGate never silently falls back. |
+| `--isolation` / `isolation` error | Accepted: `docker`, `docker_rootless`, `gvisor`, `other`. `other` needs `--container-runtime`/`container_runtime`; `container_runtime` is rejected with the other profiles. Direct Firecracker/Kubernetes execution and runtime attestation are not implemented. |
 
 For the security model and remaining risks, read
 [threat-model.md](threat-model.md). For internals, see

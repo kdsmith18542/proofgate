@@ -16,6 +16,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"proofgate/internal/sandbox"
 )
 
 // DefaultFileName is the file looked up in the working directory when
@@ -39,6 +41,7 @@ type Config struct {
 	LogExcerptBytes     int    `yaml:"log_excerpt_bytes"`
 	BuildTimeoutSeconds int    `yaml:"build_timeout_seconds"`
 	Isolation           string `yaml:"isolation"`
+	ContainerRuntime    string `yaml:"container_runtime"`
 	OutputDir           string `yaml:"output_dir"`
 	HistoryPath         string `yaml:"history_path"`
 	RetentionDays       int    `yaml:"retention_days"`
@@ -155,14 +158,29 @@ func (c Config) Validate() error {
 		return fmt.Errorf("config: log_excerpt_bytes must be between 1 and log_limit_bytes (%d), got %d", c.LogLimitBytes, c.LogExcerptBytes)
 	case c.BuildTimeoutSeconds < 1 || c.BuildTimeoutSeconds > 86400:
 		return fmt.Errorf("config: build_timeout_seconds must be between 1 and 86400, got %d", c.BuildTimeoutSeconds)
-	case c.Isolation != "docker" && c.Isolation != "gvisor":
-		return fmt.Errorf("config: isolation must be \"docker\" or \"gvisor\", got %q", c.Isolation)
+	case c.Isolation == "":
+		return errors.New("config: isolation must not be empty (want \"docker\", \"docker_rootless\", \"gvisor\" or \"other\")")
 	case c.OutputDir == "":
 		return errors.New("config: output_dir must not be empty")
 	case strings.ContainsAny(c.HistoryPath, "\x00\r\n"):
 		return errors.New("config: history_path must not contain NUL or newline characters")
 	case c.RetentionDays < 0 || c.RetentionDays > 3650:
 		return fmt.Errorf("config: retention_days must be between 0 and 3650, got %d", c.RetentionDays)
+	}
+	switch c.Isolation {
+	case "docker", "docker_rootless", "gvisor":
+		if c.ContainerRuntime != "" {
+			return errors.New("config: container_runtime is only allowed with isolation: other")
+		}
+	case "other":
+		if c.ContainerRuntime == "" {
+			return errors.New("config: isolation: other requires a non-empty container_runtime")
+		}
+		if err := sandbox.ValidateRuntimeName(c.ContainerRuntime); err != nil {
+			return fmt.Errorf("config: container_runtime: %w", err)
+		}
+	default:
+		return fmt.Errorf("config: isolation must be \"docker\", \"docker_rootless\", \"gvisor\" or \"other\", got %q", c.Isolation)
 	}
 	return nil
 }

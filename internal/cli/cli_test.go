@@ -22,12 +22,14 @@ import (
 const testImageDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 type fakeRunner struct {
-	info            sandbox.Info
-	checkErr        error
-	checkRuntimeErr error
-	checkedRuntimes []string
-	calls           []sandbox.Spec
-	run             func(call int, spec sandbox.Spec) (sandbox.Result, error)
+	info             sandbox.Info
+	checkErr         error
+	checkRuntimeErr  error
+	checkedRuntimes  []string
+	checkRootlessErr error
+	rootlessChecks   int
+	calls            []sandbox.Spec
+	run              func(call int, spec sandbox.Spec) (sandbox.Result, error)
 }
 
 func (f *fakeRunner) Check(context.Context) (sandbox.Info, error) {
@@ -41,6 +43,14 @@ func (f *fakeRunner) CheckRuntime(_ context.Context, runtimeName string) error {
 	f.checkedRuntimes = append(f.checkedRuntimes, runtimeName)
 	if f.checkRuntimeErr != nil {
 		return f.checkRuntimeErr
+	}
+	return nil
+}
+
+func (f *fakeRunner) CheckRootless(context.Context) error {
+	f.rootlessChecks++
+	if f.checkRootlessErr != nil {
+		return f.checkRootlessErr
 	}
 	return nil
 }
@@ -216,7 +226,7 @@ func TestVersionAndHelp(t *testing.T) {
 		}
 	}
 	code, stdout, _ = runCLI(t, Deps{}, "verify", "--help")
-	for _, want := range []string{"--report", "--repo", "--image", "--pull", "--dockerfile", "--build-context", "--compose-file", "--compose-service", "--devcontainer", "--allow-build-network", "--assist", "--assist-policy", "--assist-endpoint", "--assist-model", "--assist-key-file", "--assist-log", "--isolation", "--runs", "--config", "--sign-key"} {
+	for _, want := range []string{"--report", "--repo", "--image", "--pull", "--dockerfile", "--build-context", "--compose-file", "--compose-service", "--devcontainer", "--allow-build-network", "--assist", "--assist-policy", "--assist-endpoint", "--assist-model", "--assist-key-file", "--assist-log", "--isolation", "--container-runtime", "--runs", "--config", "--sign-key"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("verify --help missing %q", want)
 		}

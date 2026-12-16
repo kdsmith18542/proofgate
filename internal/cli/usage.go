@@ -111,20 +111,29 @@ Inputs and flags:
   --assist-log FILE    Standalone redacted assistant action log path. Default:
                        <--out or output_dir>/assist.log. The action log is also
                        included as logs/assist.log in the bundle when produced.
-  --isolation PROFILE  Container isolation profile: "docker" (default) or
-                       "gvisor" (uses Docker runtime "runsc"). The requested
-                       runtime is verified with the daemon before any run and
-                       fails closed with no silent fallback; recorded as
+  --isolation PROFILE  Container isolation profile: "docker" (default),
+                       "docker_rootless" (requires daemon SecurityOptions to
+                       report rootless mode), "gvisor" (Docker runtime
+                       "runsc") or "other" (requires --container-runtime NAME
+                       such as kata-runtime). Requested runtime/rootless state
+                       is verified with the daemon before any run and fails
+                       closed with no silent fallback; recorded as
                        environment.isolation. Applies to verification runs and
                        assistant-run sandbox commands; image builds still run
                        on the Docker builder.
+  --container-runtime NAME
+                       Docker runtime name used only with --isolation other.
+                       Must be registered with the daemon; passed as a single
+                       --runtime argument. Underlying runtime attestation is
+                       not performed.
   -h, --help           Show this help.
 
 Configuration keys (proofgate.yml): version, runs_per_phase, timeout_seconds,
 memory_mb, cpu_millis, pids_limit, tmpfs_mb, log_limit_bytes,
-log_excerpt_bytes, build_timeout_seconds, isolation, output_dir,
-history_path, retention_days. Unknown keys are rejected. isolation is
-"docker" (default) or "gvisor".
+log_excerpt_bytes, build_timeout_seconds, isolation, container_runtime,
+output_dir, history_path, retention_days. Unknown keys are rejected.
+isolation is "docker" (default), "docker_rootless", "gvisor" or "other";
+container_runtime is required only for "other".
 Set history_path: "" to disable local history. retention_days prunes history rows
 (default 90; 0 keeps rows); bundle files are not deleted by retention.
 

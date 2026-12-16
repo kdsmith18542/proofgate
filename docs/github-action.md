@@ -28,12 +28,15 @@ again, uploads the artifact and posts the opt-in comment.
   resulting local image ID in `subject.base_image_digest`, and store bounded,
   redacted output as `logs/build.log`. Build definitions execute on the Docker
   builder, so review them and never put secrets in the build context.
-- Optional stronger isolation: set `isolation: gvisor` only on a runner whose
-  Docker daemon registers `runsc`. The action/CLI checks
-  `docker info --format '{{json .Runtimes}}'` before running and fails with
-  exit 1 and no artifact/bundle if the runtime is missing (no fallback to
-  runc). Default is `docker`; verification and assistant sandbox containers
-  use `--runtime=runsc`, and image builds remain on the Docker builder.
+- Optional stronger isolation: `isolation` accepts `docker` (default),
+  `docker_rootless` (daemon must report `name=rootless` in SecurityOptions),
+  `gvisor` (daemon must register `runsc`) or `other` with
+  `container-runtime` naming a registered runtime such as `kata-runtime`.
+  Preflights check the daemon before running and fail with exit 1 and no
+  artifact/bundle if the runtime/rootless state is missing or unverifiable (no
+  fallback to runc/rootful). Verification and assistant sandbox containers use
+  `--runtime=...` where applicable, and image builds remain on the Docker
+  builder. ProofGate does not install runtimes or attest their implementation.
 - Optional agent-assisted completion is off by default and requires explicit
   `assist: true` plus `assist-policy` (strict source/repository allowlist),
   `assist-endpoint`, `assist-model` and `assist-key-file`. Write the API key
@@ -71,7 +74,8 @@ otherwise granting access.
 | `compose-service` | `''` | Service name when `compose-file` defines multiple services. |
 | `devcontainer` | `''` | devcontainer.json file or directory (strict subset: `image`, `build {dockerfile, context, target}` or single `dockerComposeFile` + `service`). |
 | `allow-build-network` | `'false'` | Allow network access for Dockerfile `RUN` steps during an explicit build. Verification containers always run with network disabled. |
-| `isolation` | `''` | Container isolation profile override: `docker` (default) or `gvisor` (requires Docker `runsc`; fails closed if unavailable). |
+| `isolation` | `''` | Container isolation profile: `docker` (default), `docker_rootless`, `gvisor` (requires Docker `runsc`) or `other` (requires `container-runtime`); fails closed if unavailable/unverifiable. |
+| `container-runtime` | `''` | Docker runtime name for `isolation: other` (e.g. `kata-runtime`). Must be registered with the daemon; no runtime attestation. |
 | `assist` | `'false'` | Opt in to agent-assisted completion when the report omits its recipe. Reports with a recipe skip the model. Requires the four `assist-*` inputs below. |
 | `assist-policy` | `''` | Strict YAML allowlist policy path (see [examples/assist-policy.yml](../examples/assist-policy.yml)); source and exact repository must match. |
 | `assist-endpoint` | `''` | OpenAI-compatible chat-completions endpoint URL; HTTPS or loopback HTTP only, redirects/proxies refused. |

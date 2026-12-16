@@ -42,6 +42,7 @@ type verifyOptions struct {
 	assistKeyFile     string
 	assistLog         string
 	isolation         string
+	containerRuntime  string
 	out               string
 	config            string
 	signKey           string
@@ -74,7 +75,8 @@ func parseVerifyFlags(command string, args []string, stdout, stderr io.Writer) (
 	fs.StringVar(&opts.assistModel, "assist-model", "", "model name for --assist")
 	fs.StringVar(&opts.assistKeyFile, "assist-key-file", "", "file containing the operator-supplied API key for --assist")
 	fs.StringVar(&opts.assistLog, "assist-log", "", "standalone assistant action log path (default under output directory)")
-	fs.StringVar(&opts.isolation, "isolation", "", "container isolation profile: docker (default) or gvisor (requires Docker runsc runtime)")
+	fs.StringVar(&opts.isolation, "isolation", "", "container isolation profile: docker (default), docker_rootless, gvisor or other")
+	fs.StringVar(&opts.containerRuntime, "container-runtime", "", "Docker runtime name for --isolation other (for example kata-runtime)")
 	fs.StringVar(&opts.out, "out", "", "exact output directory")
 	fs.StringVar(&opts.config, "config", "", "YAML config path")
 	fs.StringVar(&opts.signKey, "sign-key", "", "signing private key PEM path (Ed25519 or hybrid Ed25519 + ML-DSA-65)")
@@ -121,8 +123,13 @@ func parseVerifyFlags(command string, args []string, stdout, stderr io.Writer) (
 	if assistFlagsUsed && !opts.assist {
 		return opts, true, usageError(stderr, "--assist-policy, --assist-endpoint, --assist-model, --assist-key-file and --assist-log require --assist")
 	}
-	if opts.isolation != "" && opts.isolation != "docker" && opts.isolation != "gvisor" {
-		return opts, true, usageError(stderr, "--isolation must be \"docker\" or \"gvisor\", got %q", opts.isolation)
+	if opts.isolation != "" && opts.isolation != "docker" && opts.isolation != "docker_rootless" && opts.isolation != "gvisor" && opts.isolation != "other" {
+		return opts, true, usageError(stderr, "--isolation must be \"docker\", \"docker_rootless\", \"gvisor\" or \"other\", got %q", opts.isolation)
+	}
+	if opts.containerRuntime != "" {
+		if err := sandbox.ValidateRuntimeName(opts.containerRuntime); err != nil {
+			return opts, true, usageError(stderr, "--container-runtime: %v", err)
+		}
 	}
 	return opts, false, 0
 }
@@ -144,12 +151,31 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 	if opts.isolation != "" {
 		isolation = opts.isolation
 	}
-	if isolation == "" {
-		isolation = "docker"
+	containerRuntime := cfg.ContainerRuntime
+	if opts.containerRuntime != "" {
+		containerRuntime = opts.containerRuntime
 	}
-	isolationRuntime := ""
-	if isolation == "gvisor" {
-		isolationRuntime = "runsc"
+	runtimeName := ""
+	switch isolation {
+	case "docker", "docker_rootless":
+		if containerRuntime != "" {
+			return usageError(stderr, "--container-runtime is only allowed with isolation \"other\"")
+		}
+	case "gvisor":
+		if containerRuntime != "" {
+			return usageError(stderr, "--container-runtime is only allowed with isolation \"other\"; gvisor uses the fixed Docker runtime \"runsc\"")
+		}
+		runtimeName = "runsc"
+	case "other":
+		if containerRuntime == "" {
+			return usageError(stderr, "isolation \"other\" requires --container-runtime NAME (or config container_runtime)")
+		}
+		if err := sandbox.ValidateRuntimeName(containerRuntime); err != nil {
+			return usageError(stderr, "isolation \"other\": container_runtime: %v", err)
+		}
+		runtimeName = containerRuntime
+	default:
+		return usageError(stderr, "isolation must be \"docker\", \"docker_rootless\", \"gvisor\" or \"other\", got %q", isolation)
 	}
 
 	report, err := ingest.ParseFileWithOptions(opts.report, ingest.ParseOptions{AllowMissingRecipe: opts.assist})
@@ -269,15 +295,27 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 		fmt.Fprintln(stderr, "Install a Docker-compatible runtime, start its daemon, and ensure the docker CLI is on PATH before running ProofGate.")
 		return ExitError
 	}
-	if isolationRuntime != "" {
+	if runtimeName != "" {
 		checker, ok := runner.(sandbox.RuntimeChecker)
 		if !ok {
-			fmt.Fprintf(stderr, "proofgate %s: isolation profile %q requires a runner that can verify the Docker runtime %q; refusing to fall back to the default runtime\n", command, isolation, isolationRuntime)
+			fmt.Fprintf(stderr, "proofgate %s: isolation profile %q requires a runner that can verify the Docker runtime %q; refusing to fall back to the default runtime\n", command, isolation, runtimeName)
 			return ExitError
 		}
-		if err := checker.CheckRuntime(ctx, isolationRuntime); err != nil {
-			fmt.Fprintf(stderr, "proofgate %s: requested isolation %q (Docker runtime %q) is not available: %v\n", command, isolation, isolationRuntime, err)
+		if err := checker.CheckRuntime(ctx, runtimeName); err != nil {
+			fmt.Fprintf(stderr, "proofgate %s: requested isolation %q (Docker runtime %q) is not available: %v\n", command, isolation, runtimeName, err)
 			fmt.Fprintln(stderr, "Register the runtime with the Docker daemon (for gVisor, runsc) or use --isolation docker. ProofGate never silently falls back to a weaker runtime.")
+			return ExitError
+		}
+	}
+	if isolation == "docker_rootless" {
+		checker, ok := runner.(sandbox.RootlessChecker)
+		if !ok {
+			fmt.Fprintf(stderr, "proofgate %s: isolation profile %q requires a runner that can verify rootless Docker; refusing to fall back to a rootful daemon\n", command, isolation)
+			return ExitError
+		}
+		if err := checker.CheckRootless(ctx); err != nil {
+			fmt.Fprintf(stderr, "proofgate %s: requested isolation %q requires a rootless Docker daemon: %v\n", command, isolation, err)
+			fmt.Fprintln(stderr, "Use a rootless Docker daemon or isolation: docker. ProofGate never silently falls back to a weaker runtime.")
 			return ExitError
 		}
 	}
@@ -343,7 +381,7 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 			BaseCommit:    baseSnap.Commit,
 			SnapshotDir:   baseSnap.Dir,
 			ImageRef:      imageResult.ImageRef.Pinned,
-			Runtime:       isolationRuntime,
+			Runtime:       runtimeName,
 			Limits:        limits,
 			PidsLimit:     cfg.PidsLimit,
 			TmpfsMB:       cfg.TmpfsMB,
@@ -415,7 +453,7 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 				Command:       append([]string(nil), recipeValue.Command...),
 				WorkingDir:    recipeValue.WorkingDir,
 				SnapshotDir:   phaseInfo.snap.Dir,
-				Runtime:       isolationRuntime,
+				Runtime:       runtimeName,
 				Limits:        limits,
 				PidsLimit:     cfg.PidsLimit,
 				TmpfsMB:       cfg.TmpfsMB,
@@ -493,8 +531,13 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 	if assistUsed {
 		limitations = append(limitations, "An explicitly enabled language-model assistant was used to propose commands and/or a reproduction recipe; model output is untrusted. Every proposed command ran only through the Docker sandbox with network disabled, bounded resources and no host secrets, and the verdict was computed deterministically from the recorded runs. The assistant action log is included as a bundle artifact.")
 	}
-	if isolation == "gvisor" {
+	switch isolation {
+	case "gvisor":
 		limitations = append(limitations, "The verification ran with the operator-selected gVisor container runtime (runsc); this provides additional isolation defense in depth but is not a formal security certification or a guarantee against all kernel/container escape classes.")
+	case "docker_rootless":
+		limitations = append(limitations, "The verification ran on a Docker daemon that reported rootless mode in its SecurityOptions; this improves daemon privilege isolation but is not a formal security certification or a guarantee against all kernel/container escape classes.")
+	case "other":
+		limitations = append(limitations, fmt.Sprintf("The verification ran with the operator-selected Docker runtime %q (isolation \"other\"); ProofGate verified the runtime name is registered with the daemon but did not attest its underlying implementation, configuration or isolation guarantees.", containerRuntime))
 	}
 	limitations = append(limitations,
 		"This bundle was produced by ProofGate's deterministic verifier; no language model was used to decide the verdict.",

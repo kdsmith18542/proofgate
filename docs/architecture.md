@@ -56,7 +56,7 @@ report file ─▶ ingest.ParseFileWithOptions ─▶ normalized claim + subject
                                           │
                             DockerRunner.Check (daemon reachable)
                                           │
-                   isolation=gvisor? ─▶ CheckRuntime(runsc) preflight, fail closed
+                   isolation profile ─▶ runtime/rootless preflight, fail closed
                                           │
               workspace.Prepare(base_commit) ── git archive ─▶ read-only snapshot
               workspace.Prepare(head_commit) ── git archive ─▶ read-only snapshot (if patched)
@@ -222,30 +222,55 @@ explicit, off-by-default path for a report that omits its recipe:
 `internal/sandbox` runs the operator's Docker CLI directly as argv; it does not
 use a host shell or the Docker Go SDK, and it has no host-execution fallback.
 
-The runner supports two strict isolation profiles, selected by config
-`isolation` (default `docker`) or CLI `--isolation`:
+The runner supports strict isolation profiles selected by config `isolation`
+(default `docker`) or CLI `--isolation`, plus config `container_runtime` / CLI
+`--container-runtime NAME` where applicable:
 
 - **`docker`** uses the daemon default runtime (no explicit `--runtime` flag)
-  and records `environment.isolation: "docker"`.
-- **`gvisor`** maps to Docker runtime `runsc`. Before snapshots, image
-  building/resolution, assistant calls or any run, the CLI calls
-  `DockerRunner.CheckRuntime`, which queries
+  and records `environment.isolation: "docker"`. `container_runtime` is
+  rejected.
+- **`docker_rootless`** requires the daemon to report rootless mode: before
+  snapshots, image work, assistant calls or any run, the CLI calls
+  `DockerRunner.CheckRootless`, which queries
+  `docker info --format '{{json .SecurityOptions}}'` and requires an entry
+  `name=rootless`. It adds no `--runtime` flag, rejects `container_runtime`,
+  records `environment.isolation: "docker_rootless"`, and adds a rootless
+  defense-in-depth limitation. Missing/malformed data, a rootful daemon,
+  daemon errors or a runner that cannot verify fail with exit 1 and no bundle,
+  with no fallback.
+- **`gvisor`** maps to the fixed Docker runtime `runsc`; `container_runtime`
+  is rejected. Before snapshots/image work/assistant calls/runs,
+  `DockerRunner.CheckRuntime` queries
   `docker info --format '{{json .Runtimes}}'` and requires `runsc` to be
   listed. Missing/malformed runtime data, daemon errors or a runner that cannot
-  verify runtimes fail operationally (exit 1, no bundle) with no fallback to
-  runc. Every verification and assistant-run sandbox container receives
-  `--runtime=runsc` and the bundle records `environment.isolation: "gvisor"`
-  plus a defense-in-depth limitation. Explicit image builds still run on the
-  Docker builder, not under the verification runtime. Firecracker/Kata,
-  rootless Docker detection, Kubernetes execution and runtime attestation are
-  not implemented in this slice; see [ADR 0005](decisions/0005-stronger-isolation-profiles.md).
+  verify fail operationally (exit 1, no bundle) with no fallback. Every
+  verification and assistant-run sandbox container receives `--runtime=runsc`;
+  the bundle records `environment.isolation: "gvisor"` plus a defense-in-depth
+  limitation.
+- **`other`** requires non-empty `container_runtime` (validated safe runtime
+  name such as `kata-runtime`) and runs the same daemon runtime preflight; the
+  runtime is passed as `--runtime=<name>` to verification and assistant
+  containers. The bundle records `environment.isolation: "other"` and a
+  limitation naming the runtime and stating that its implementation,
+  configuration and isolation guarantees were not attested.
+
+All profile preflights happen before snapshots, image building/resolution,
+assistant calls or any run, so failures write no bundle and never silently fall
+back. Explicit image builds still run on the Docker builder, not under the
+verification runtime. Kata/Firecracker can be used only through an
+operator-registered Docker runtime; direct Firecracker/Kubernetes execution,
+backend installation/configuration, rootless detection by socket ownership and
+runtime attestation are not implemented in this slice; see
+[ADR 0005](decisions/0005-stronger-isolation-profiles.md) and
+[ADR 0006](decisions/0006-rootless-and-custom-runtime-isolation.md).
 
 For every run the container gets:
 
 - a digest-pinned image reference (pinned repo digest or built local image ID),
   `--pull=never` (no implicit pull);
-- the selected isolation runtime (`--runtime=runsc` for `gvisor`; absent for
-  the default `docker` profile);
+- the selected isolation runtime (`--runtime=runsc` for `gvisor`,
+  `--runtime=<container_runtime>` for `other`; absent for `docker` and
+  `docker_rootless`);
 - `--network=none`, `--read-only`, non-root numeric user `65534:65534`,
   `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`, `--pids-limit`,
   memory and swap limits, and a CPU quota;
@@ -366,7 +391,8 @@ proofgate verify --report FILE [--repo DIR] [--image REF] [--pull]
                 [--dockerfile FILE] [--build-context DIR]
                 [--compose-file FILE] [--compose-service NAME]
                 [--devcontainer PATH] [--allow-build-network]
-                [--isolation docker|gvisor]
+                [--isolation docker|docker_rootless|gvisor|other]
+                [--container-runtime NAME]
                 [--assist --assist-policy FILE --assist-endpoint URL
                  --assist-model NAME --assist-key-file FILE [--assist-log FILE]]
                 [--runs N] [--out DIR] [--config FILE] [--sign-key FILE]
@@ -404,10 +430,12 @@ Configuration is optional strict YAML (`proofgate.yml`/`proofgate.yaml` in the
 working directory, or `--config`). Keys: `version`, `runs_per_phase`,
 `timeout_seconds`, `memory_mb`, `cpu_millis`, `pids_limit`, `tmpfs_mb`,
 `log_limit_bytes`, `log_excerpt_bytes`, `build_timeout_seconds`, `isolation`,
-`output_dir`, `history_path`, `retention_days`. Unknown keys and out-of-range
-values are rejected; `isolation` must be `docker` or `gvisor`. Defaults: 3
-runs, 120 s timeout, 512 MiB, 1 CPU, 128 PIDs, 64 MiB tmpfs, 1 MiB log
-capture, 4 KiB excerpt, 600 s image build/pull timeout, `isolation: docker`,
+`container_runtime`, `output_dir`, `history_path`, `retention_days`. Unknown
+keys and out-of-range values are rejected; `isolation` must be `docker`,
+`docker_rootless`, `gvisor` or `other`, and `container_runtime` is required
+only for `other`. Defaults: 3 runs, 120 s timeout, 512 MiB, 1 CPU, 128 PIDs,
+64 MiB tmpfs, 1 MiB log capture, 4 KiB excerpt, 600 s image build/pull
+timeout, `isolation: docker`, empty `container_runtime`,
 `.proofgate/history.db`, 90-day row retention.
 
 The tool makes no external calls other than the operator's local Docker CLI;
@@ -446,8 +474,10 @@ sandbox tests and no real external provider call in CI. Devcontainer
 features/lifecycle commands/mounts, Compose runtime semantics and multi-file
 overrides, build args/secrets/SSH, implicit image pulls, built-in assistant
 providers/model SDKs/streaming/tool APIs or network override for agent commands,
-broader redaction hardening, cosign/Sigstore, Firecracker/Kata/rootless Docker
-or attestation-based isolation, hosted services and automatic recipe
-application are not in this slice. gVisor/runsc is implemented as an opt-in
-profile with fake-Docker tests; no live gVisor runtime is installed in CI. See
-[ROADMAP.md](../ROADMAP.md) for ticket status and acceptance criteria.
+broader redaction hardening, cosign/Sigstore, direct Firecracker/Kubernetes
+execution, backend configuration or runtime attestation for isolation, hosted
+services and automatic recipe application are not in this slice.
+gVisor/runsc, rootless Docker and custom daemon runtimes (e.g. Kata) are
+implemented as opt-in profiles with fake-Docker tests; no live stronger-
+isolation backend is installed in CI. See [ROADMAP.md](../ROADMAP.md) for
+ticket status and acceptance criteria.
