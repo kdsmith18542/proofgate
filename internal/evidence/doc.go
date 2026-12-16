@@ -4,8 +4,8 @@
 // The package is the trust-critical core of ProofGate: it turns observed run
 // results into a bundle that conforms to schemas/evidence-bundle.schema.json
 // (0.1.0), binds that bundle to a deterministic identifier, optionally signs
-// it with Ed25519, and verifies bundles whose bytes may have been tampered
-// with or produced by another party.
+// it with Ed25519 or a hybrid Ed25519 + ML-DSA-65 scheme, and verifies bundles
+// whose bytes may have been tampered with or produced by another party.
 //
 // # Lifecycle
 //
@@ -13,12 +13,15 @@
 //
 //	built, err := evidence.Build(in)       // bundle + log files, no bundle_id yet
 //	err = evidence.Seal(built.Bundle)      // deterministic bundle_id, schema checked
-//	err = evidence.Sign(built.Bundle, key) // optional Ed25519 signature
-//	err = built.Write(dir)                 // logs + bundle.json + bundle.md
+//	err = evidence.Sign(built.Bundle, key)            // optional Ed25519 signature
+//	// or err = evidence.SignBundle(built.Bundle, sk) // Ed25519 or hybrid key
+//	err = built.Write(dir)                            // logs + bundle.json + bundle.md
 //
 // Verification of bytes received from elsewhere uses [VerifyBundleJSON] with
 // a nil public key for "schema + bundle id" verification, or a non-nil public
-// key to additionally require and verify an Ed25519 signature.
+// key to additionally require and verify an Ed25519 signature. The
+// scheme-generic entry points are [SignBundle], [VerifyBundleSignature] and
+// [VerifyBundleJSONWithKey].
 //
 // # Canonicalization and the bundle id
 //
@@ -52,21 +55,32 @@
 //
 // # Signing
 //
-// The Ed25519 signature is over the canonical full bundle with only the
-// top-level "signature" member omitted. It covers bundle_id, created_at,
-// durations, start times and every other bundle field. The signature block
-// records scheme "ed25519", standard base64 of the 64-byte signature, the
-// signer's key id and a UTC RFC 3339 signed_at timestamp.
+// Both supported signatures are over the canonical full bundle with only the
+// top-level "signature" member omitted. They cover bundle_id, created_at,
+// durations, start times and every other bundle field.
+//
+//   - "ed25519": the signature block records standard base64 of the 64-byte
+//     Ed25519 signature, the signer's key id and a UTC RFC 3339 signed_at
+//     timestamp.
+//   - "ed25519+ml-dsa-65": a hybrid AND composition. Both the Ed25519 key and
+//     the ML-DSA-65 key sign the hybridSignatureDomain prefix followed by the
+//     canonical payload. signature_b64 decodes to the 64-byte Ed25519
+//     signature followed by the 3309-byte ML-DSA-65 signature (3373 bytes
+//     total). Verification succeeds only when both signatures verify; there
+//     is no fallback to a single component.
 //
 // [PublicKeyID] is the lowercase hex SHA-256 digest of the raw 32-byte Ed25519
-// public key. [VerifySignature] requires the scheme to be "ed25519", requires
-// bundle_id to match [ComputeBundleID], requires key_id to equal
-// [PublicKeyID] when key_id is present, and requires a canonical standard
-// base64 signature of the right length that verifies over the current bundle.
+// public key. [VerificationKey.KeyID] additionally defines the hybrid key id as
+// SHA-256 of a domain prefix concatenated with the raw Ed25519 public key and
+// the raw packed ML-DSA-65 public key. Verification requires bundle_id to
+// match [ComputeBundleID], requires key_id to equal the supplied key's key id
+// when key_id is present, requires the signature scheme to equal the key
+// scheme, and requires canonical standard base64 holding exactly the scheme's
+// signature length that verifies over the current bundle.
 //
 // The signature block's key_id and signed_at are metadata: they are not
 // themselves covered by the signature (key_id is checked against the supplied
-// key, and scheme is restricted to "ed25519"). A valid signature proves
+// key, and scheme must match the key's scheme). A valid signature proves
 // integrity of the signed bundle content and possession of the private key;
 // it does not by itself prove the claim or that the signer is trustworthy.
 //
@@ -76,7 +90,9 @@
 // schemas.EvidenceBundleV010 schema with format assertions enabled
 // (date-time and uri checks, additionalProperties=false), requires
 // bundle_id to equal the recomputed value, and, when a public key is
-// supplied, requires and verifies the signature. Validating the raw bytes
+// supplied, requires and verifies the signature. [VerifyBundleJSONWithKey]
+// accepts a scheme-tagged [VerificationKey] for Ed25519 or hybrid keys.
+// Validating the raw bytes
 // (rather than a re-encoding of the decoded struct) means non-schema spellings
 // such as "Verdict" are rejected instead of being silently accepted by Go's
 // case-insensitive field matching. [Validate] is schema validation only: it

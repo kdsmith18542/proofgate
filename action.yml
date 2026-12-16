@@ -43,7 +43,7 @@ inputs:
     required: false
     default: ''
   sign-key:
-    description: Optional path to an Ed25519 PKCS#8 private key PEM used to sign the bundle.
+    description: Optional path to a signing private key PEM: Ed25519 (PKCS#8) or a hybrid Ed25519 + ML-DSA-65 key from "proofgate keygen --scheme hybrid".
     required: false
     default: ''
   issue-number:

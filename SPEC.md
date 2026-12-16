@@ -133,7 +133,7 @@ Top-level fields:
 - `patch_check`: whether the patch was evaluated and whether it passed.
 - `artifacts`: paths, digests, media types, sizes, redaction markers.
 - `limitations`: mandatory, human-readable statements of what this bundle does and does not prove.
-- `signature`: optional signature block (Sigstore/cosign, Ed25519 or a Sigstore bundle).
+- `signature`: optional signature block (scheme `ed25519` or hybrid `ed25519+ml-dsa-65` implemented; `cosign`/`sigstore-bundle` reserved and not implemented).
 
 **Verdict rules (v0):**
 
@@ -183,7 +183,7 @@ examples/                    sample bundles and fixtures
 - Docker sandbox with network disabled by default.
 - Shell recipe + Go test recipe; configurable runs, timeouts and limits.
 - Verdict engine with the four verdicts and explicit limitations.
-- Evidence bundle v0.1.0, optional Ed25519 signing, Markdown summary.
+- Evidence bundle v0.1.0, optional Ed25519 or hybrid Ed25519 + ML-DSA-65 signing, Markdown summary.
 - Test fixtures and a deliberately vulnerable demo project.
 - Basic docs and a local SQLite history.
 

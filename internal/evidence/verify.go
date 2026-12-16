@@ -47,6 +47,27 @@ const maxBundleJSONDepth = 100
 // wins, which would let a bundle mean one thing to a verifier and another to
 // a reader.
 func VerifyBundleJSON(data []byte, pub ed25519.PublicKey) (*model.Bundle, error) {
+	if pub == nil {
+		return VerifyBundleJSONWithKey(data, nil)
+	}
+	return VerifyBundleJSONWithKey(data, &VerificationKey{Scheme: model.SignatureEd25519, Ed25519: pub})
+}
+
+// VerifyBundleJSONWithKey is the scheme-generic form of [VerifyBundleJSON].
+//
+// If key is nil, only schema, bundle id and strict JSON checks are performed
+// (any signature is reported as present but unverified by callers). If key is
+// non-nil, it must be a valid verification key for its declared scheme, the
+// bundle must be signed with that same scheme, and [VerifyBundleSignature]
+// must succeed. A malformed key or a scheme mismatch is an error, never a
+// reason to skip signature verification. For the hybrid scheme both the
+// Ed25519 and ML-DSA-65 components must verify.
+func VerifyBundleJSONWithKey(data []byte, key *VerificationKey) (*model.Bundle, error) {
+	if key != nil {
+		if err := key.validate(); err != nil {
+			return nil, err
+		}
+	}
 	if err := scanJSON(data); err != nil {
 		return nil, fmt.Errorf("evidence: rejecting bundle JSON: %w", err)
 	}
@@ -66,11 +87,11 @@ func VerifyBundleJSON(data []byte, pub ed25519.PublicKey) (*model.Bundle, error)
 	if b.BundleID != id {
 		return nil, fmt.Errorf("evidence: bundle_id does not match the bundle content: recorded %q, computed %q", b.BundleID, id)
 	}
-	if pub != nil {
+	if key != nil {
 		if b.Signature == nil {
 			return nil, errors.New("evidence: bundle is unsigned but a public key was supplied, so a signature is required")
 		}
-		if err := VerifySignature(b, pub); err != nil {
+		if err := VerifyBundleSignature(b, key); err != nil {
 			return nil, fmt.Errorf("evidence: signature verification failed: %w", err)
 		}
 	}

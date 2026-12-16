@@ -48,7 +48,13 @@ const (
 
 // Signing schemes accepted by the evidence-bundle schema.
 const (
+	// SignatureEd25519 is the classical Ed25519-only scheme implemented here.
 	SignatureEd25519 = "ed25519"
+	// SignatureHybridEd25519MLDSA65 is the hybrid AND composition of Ed25519
+	// and ML-DSA-65: both signatures must verify. The signature bytes are the
+	// 64-byte Ed25519 signature followed by the 3309-byte ML-DSA-65 signature,
+	// both over a domain-separated signing payload.
+	SignatureHybridEd25519MLDSA65 = "ed25519+ml-dsa-65"
 )
 
 // Generator identifies the program that produced a bundle.

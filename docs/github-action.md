@@ -46,7 +46,7 @@ otherwise granting access.
 | `image` | `''` | Digest-pinned image override. The image must already exist locally. |
 | `config` | `''` | Optional `proofgate.yml` path. |
 | `runs` | `''` | Optional `runs_per_phase` override (1–50). |
-| `sign-key` | `''` | Optional Ed25519 private-key PEM path used to sign the bundle. |
+| `sign-key` | `''` | Optional signing private-key PEM path: Ed25519, or a hybrid Ed25519 + ML-DSA-65 key from `proofgate keygen --scheme hybrid`. The action's consistency step runs `bundle verify` without `--public-key`; to authenticate a signature, verify the artifact with the trusted public key separately (see [signatures.md](signatures.md)). |
 | `issue-number` | `''` | Issue/PR number for `event-issue` or `comment` when the event does not already carry one (for example manual dispatch). |
 | `comment` | `'false'` | Post `bundle.md` as an issue/PR comment. **Off by default.** |
 | `github-token` | `github.token` | Token used only for issue fetch/comment. Grant only the permissions needed. |

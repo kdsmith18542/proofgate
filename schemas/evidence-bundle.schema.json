@@ -390,9 +390,11 @@
       "properties": {
         "scheme": {
           "type": "string",
+          "description": "Signature scheme. 'ed25519' is a 64-byte Ed25519 signature. 'ed25519+ml-dsa-65' is a hybrid AND composition: the 64-byte Ed25519 signature followed by the 3309-byte ML-DSA-65 signature, both over the domain-separated canonical signing payload. 'cosign' and 'sigstore-bundle' are reserved values not verified by this tool.",
           "enum": [
             "cosign",
             "ed25519",
+            "ed25519+ml-dsa-65",
             "sigstore-bundle"
           ]
         },

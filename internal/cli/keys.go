@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"crypto/ed25519"
 	"errors"
 	"flag"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"path/filepath"
 
 	"proofgate/internal/evidence"
+	"proofgate/internal/model"
 )
 
 func runKeygen(args []string, stdout, stderr io.Writer) int {
@@ -21,7 +21,9 @@ func runKeygen(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	fs.Usage = func() { printKeygenUsage(fs.Output()) }
 	outDir := filepath.Join(".proofgate", "keys")
+	scheme := model.SignatureEd25519
 	fs.StringVar(&outDir, "out", outDir, "output directory")
+	fs.StringVar(&scheme, "scheme", scheme, "key scheme: ed25519 (default) or hybrid (ed25519+ml-dsa-65)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return ExitOK
@@ -34,12 +36,30 @@ func runKeygen(args []string, stdout, stderr io.Writer) int {
 	if outDir == "" {
 		return usageError(stderr, "keygen: --out must not be empty")
 	}
+
+	var (
+		privateName, publicName, display string
+		generate                         func() ([]byte, []byte, error)
+	)
+	switch scheme {
+	case model.SignatureEd25519:
+		privateName, publicName = "ed25519-private.pem", "ed25519-public.pem"
+		display = "Ed25519"
+		generate = evidence.GenerateKeyPair
+	case "hybrid", model.SignatureHybridEd25519MLDSA65:
+		privateName, publicName = "hybrid-private.pem", "hybrid-public.pem"
+		display = "hybrid Ed25519 + ML-DSA-65 (scheme " + model.SignatureHybridEd25519MLDSA65 + ")"
+		generate = evidence.GenerateHybridKeyPair
+	default:
+		return usageError(stderr, "keygen: --scheme must be %q or %q, got %q", model.SignatureEd25519, "hybrid", scheme)
+	}
+
 	absDir, err := filepath.Abs(outDir)
 	if err != nil {
 		return usageError(stderr, "keygen: resolve output directory: %v", err)
 	}
-	privatePath := filepath.Join(absDir, "ed25519-private.pem")
-	publicPath := filepath.Join(absDir, "ed25519-public.pem")
+	privatePath := filepath.Join(absDir, privateName)
+	publicPath := filepath.Join(absDir, publicName)
 
 	for _, p := range []string{privatePath, publicPath} {
 		if _, statErr := os.Stat(p); statErr == nil {
@@ -52,49 +72,53 @@ func runKeygen(args []string, stdout, stderr io.Writer) int {
 		return usageError(stderr, "keygen: create %s: %v", absDir, err)
 	}
 
-	privatePEM, publicPEM, err := evidence.GenerateKeyPair()
+	privatePEM, publicPEM, err := generate()
 	if err != nil {
 		return usageError(stderr, "keygen: generate key pair: %v", err)
 	}
-	// O_EXCL ensures we never clobber an existing key, even if one appeared
-	// between the stat check and the write.
-	privateFile, err := os.OpenFile(privatePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err := writeKeyFileExclusive(privatePath, privatePEM, 0o600, "private key"); err != nil {
+		return usageError(stderr, "keygen: %v", err)
+	}
+	if err := writeKeyFileExclusive(publicPath, publicPEM, 0o644, "public key"); err != nil {
+		_ = os.Remove(privatePath)
+		return usageError(stderr, "keygen: %v", err)
+	}
+	pub, err := evidence.ParseVerificationKeyPEM(publicPEM)
 	if err != nil {
-		return usageError(stderr, "keygen: create private key: %v", err)
-	}
-	if _, err := privateFile.Write(privatePEM); err != nil {
-		privateFile.Close()
-		_ = os.Remove(privatePath)
-		return usageError(stderr, "keygen: write private key: %v", err)
-	}
-	if err := privateFile.Close(); err != nil {
-		_ = os.Remove(privatePath)
-		return usageError(stderr, "keygen: close private key: %v", err)
-	}
-	publicFile, err := os.OpenFile(publicPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		_ = os.Remove(privatePath)
-		return usageError(stderr, "keygen: create public key: %v", err)
-	}
-	if _, err := publicFile.Write(publicPEM); err != nil {
-		publicFile.Close()
 		_ = os.Remove(publicPath)
 		_ = os.Remove(privatePath)
-		return usageError(stderr, "keygen: write public key: %v", err)
-	}
-	if err := publicFile.Close(); err != nil {
-		_ = os.Remove(publicPath)
-		_ = os.Remove(privatePath)
-		return usageError(stderr, "keygen: close public key: %v", err)
-	}
-	pub, err := evidence.ParsePublicKeyPEM(publicPEM)
-	if err != nil {
 		return usageError(stderr, "keygen: internal error reading generated public key: %v", err)
 	}
+	keyID := pub.KeyID()
+	if keyID == "" {
+		_ = os.Remove(publicPath)
+		_ = os.Remove(privatePath)
+		return usageError(stderr, "keygen: internal error deriving key id")
+	}
 
-	fmt.Fprintf(stdout, "Generated Ed25519 key pair\n  private: %s\n  public:  %s\n  key id:  %s\n\nKeep the private key secret; never commit it. Share only the public key with verifiers.\n",
-		privatePath, publicPath, evidence.PublicKeyID(pub))
+	fmt.Fprintf(stdout, "Generated %s key pair\n  private: %s\n  public:  %s\n  key id:  %s\n\nKeep the private key secret; never commit it. Share only the public key with verifiers.\n",
+		display, privatePath, publicPath, keyID)
 	return ExitOK
+}
+
+// writeKeyFileExclusive creates path with O_EXCL and the requested mode. It
+// removes the partial file on any write or close failure so keygen never
+// leaves a truncated key behind.
+func writeKeyFileExclusive(path string, data []byte, mode os.FileMode, label string) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return fmt.Errorf("create %s: %w", label, err)
+	}
+	if _, err := file.Write(data); err != nil {
+		file.Close()
+		_ = os.Remove(path)
+		return fmt.Errorf("write %s: %w", label, err)
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
+		return fmt.Errorf("close %s: %w", label, err)
+	}
+	return nil
 }
 
 func runBundle(args []string, stdout, stderr io.Writer) int {
@@ -123,7 +147,7 @@ func runBundleVerify(args []string, stdout, stderr io.Writer) int {
 	bundlePath := ""
 	publicKeyPath := ""
 	fs.StringVar(&bundlePath, "bundle", "", "path to bundle.json (required)")
-	fs.StringVar(&publicKeyPath, "public-key", "", "Ed25519 public key PEM")
+	fs.StringVar(&publicKeyPath, "public-key", "", "public key PEM (Ed25519 or hybrid Ed25519 + ML-DSA-65)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return ExitOK
@@ -140,35 +164,45 @@ func runBundleVerify(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return usageError(stderr, "read bundle: %v", err)
 	}
-	var pub []byte
+	var parsedKey *evidence.VerificationKey
 	if publicKeyPath != "" {
-		pub, err = os.ReadFile(publicKeyPath)
-		if err != nil {
-			return usageError(stderr, "read public key: %v", err)
+		pub, readErr := os.ReadFile(publicKeyPath)
+		if readErr != nil {
+			return usageError(stderr, "read public key: %v", readErr)
 		}
-	}
-	var parsedPub ed25519.PublicKey
-	if publicKeyPath != "" {
-		parsedPub, err = evidence.ParsePublicKeyPEM(pub)
+		parsedKey, err = evidence.ParseVerificationKeyPEM(pub)
 		if err != nil {
 			return usageError(stderr, "public key: %v", err)
 		}
 	}
-	bundle, err := evidence.VerifyBundleJSON(data, parsedPub)
+	bundle, err := evidence.VerifyBundleJSONWithKey(data, parsedKey)
 	if err != nil {
 		fmt.Fprintf(stderr, "proofgate bundle verify: FAILED: %v\n", err)
 		return ExitError
 	}
 
 	fmt.Fprintf(stdout, "Bundle: %s\nVerdict: %s\nBundle ID: %s\n", bundlePath, bundle.Verdict, bundle.BundleID)
-	if parsedPub != nil {
-		fmt.Fprintf(stdout, "Consistency: schema valid, bundle_id matches contents\nSignature: VERIFIED (Ed25519, key id %s)\n", bundle.Signature.KeyID)
+	if parsedKey != nil {
+		fmt.Fprintf(stdout, "Consistency: schema valid, bundle_id matches contents\nSignature: VERIFIED (%s, key id %s)\n", displaySignatureScheme(bundle.Signature.Scheme), bundle.Signature.KeyID)
 	} else if bundle.Signature != nil {
 		fmt.Fprintln(stdout, "Consistency: schema valid, bundle_id matches contents")
-		fmt.Fprintln(stderr, "WARNING: this bundle carries an Ed25519 signature, but no --public-key was supplied; the signature was NOT verified.")
+		fmt.Fprintf(stderr, "WARNING: this bundle carries a signature (%s), but no --public-key was supplied; the signature was NOT verified.\n", displaySignatureScheme(bundle.Signature.Scheme))
 	} else {
 		fmt.Fprintln(stdout, "Consistency: schema valid, bundle_id matches contents")
 		fmt.Fprintln(stdout, "Signature: none (unsigned bundle)")
 	}
 	return ExitOK
+}
+
+// displaySignatureScheme returns a human-readable label for a bundle's
+// signature scheme. Unknown or reserved schema values are shown verbatim.
+func displaySignatureScheme(scheme string) string {
+	switch scheme {
+	case model.SignatureEd25519:
+		return "Ed25519"
+	case model.SignatureHybridEd25519MLDSA65:
+		return "hybrid Ed25519 + ML-DSA-65"
+	default:
+		return scheme
+	}
 }

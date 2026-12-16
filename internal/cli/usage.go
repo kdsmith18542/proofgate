@@ -20,10 +20,10 @@ func printUsage(w io.Writer) {
 Usage:
   proofgate verify [flags]            run the recipe against base, and against a patch when present
   proofgate patch-check [flags]       same, but require a candidate patch (subject.head_commit)
-  proofgate bundle verify [flags]     validate bundle schema, bundle_id and optional Ed25519 signature
+  proofgate bundle verify [flags]     validate bundle schema, bundle_id and optional signature
   proofgate policy validate|evaluate  check a declarative triage policy or evaluate a verdict/bundle
   proofgate history list|show|prune   query or prune local SQLite verification history
-  proofgate keygen [flags]            generate an Ed25519 signing key pair
+  proofgate keygen [flags]            generate an Ed25519 or hybrid signing key pair
   proofgate version                   print version and commit
   proofgate help [command]            show general or command help
 
@@ -65,7 +65,8 @@ Inputs and flags:
                        <config output_dir>/<bundle_id>/.
   --config FILE        YAML config file. Default: ./proofgate.yml (or
                        proofgate.yaml) when present, otherwise built-in defaults.
-  --sign-key FILE      Ed25519 private key in PKCS#8 PEM to sign the bundle.
+  --sign-key FILE      Signing private key PEM (Ed25519, or hybrid Ed25519 +
+                       ML-DSA-65 from "proofgate keygen --scheme hybrid").
                        Without it the bundle is sealed and valid but unsigned.
   --no-history         Do not record this verification in local SQLite history.
                        History failures are warnings; the bundle stays authoritative.
@@ -89,28 +90,39 @@ func printBundleUsage(w io.Writer) {
 
 Validates an evidence bundle against schema 0.1.0, recomputes its
 deterministic bundle_id, and — when --public-key is supplied — requires and
-verifies its Ed25519 signature. Without a public key, the signature (if any)
-is reported as NOT verified. Exit 0 means schema/bundle-ID consistency checks
-passed (and the signature was verified when a key was supplied); 1 means
-verification failed.
+verifies its signature (Ed25519, or hybrid Ed25519 + ML-DSA-65 where both
+components must verify). The key file's scheme must match the bundle's
+signature scheme. Without a public key, the signature (if any) is reported as
+NOT verified. Exit 0 means schema/bundle-ID consistency checks passed (and the
+signature was verified when a key was supplied); 1 means verification failed.
 
 Flags:
   --bundle FILE        Path to bundle.json. Required.
-  --public-key FILE    Ed25519 public key in SubjectPublicKeyInfo PEM.
+  --public-key FILE    Public key PEM: Ed25519 (SubjectPublicKeyInfo) or a
+                       hybrid Ed25519 + ML-DSA-65 public key file from keygen.
   -h, --help           Show this help.
 `)
 }
 
 func printKeygenUsage(w io.Writer) {
 	fmt.Fprint(w, `Usage:
-  proofgate keygen [--out DIR]
+  proofgate keygen [--out DIR] [--scheme ed25519|hybrid]
 
-Generates an Ed25519 key pair for signing evidence bundles and writes:
-  <DIR>/ed25519-private.pem   PKCS#8 private key, mode 0600
-  <DIR>/ed25519-public.pem    PKIX public key, mode 0644
+Generates a signing key pair for evidence bundles. Schemes:
+  ed25519  (default) classical Ed25519 key:
+             <DIR>/ed25519-private.pem   PKCS#8 private key, mode 0600
+             <DIR>/ed25519-public.pem    PKIX public key, mode 0644
+  hybrid   hybrid AND composition of Ed25519 + ML-DSA-65 (scheme
+           "ed25519+ml-dsa-65"; both signatures are required to verify):
+             <DIR>/hybrid-private.pem    two PEM blocks: PKCS#8 Ed25519
+                                         private key, then raw ML-DSA-65 key
+             <DIR>/hybrid-public.pem     two PEM blocks: PKIX Ed25519 public
+                                         key, then raw ML-DSA-65 key
 
 Flags:
   --out DIR            Output directory. Default: .proofgate/keys (gitignored).
+  --scheme SCHEME      "ed25519" (default) or "hybrid". The value
+                       "ed25519+ml-dsa-65" is accepted as an alias for hybrid.
   -h, --help           Show this help.
 
 Never commit or share the private key. Back it up if signed bundles must be
@@ -136,8 +148,8 @@ label sets fail closed. Without --policy the built-in default is used (also
 shipped as examples/policy.yml). Supplying --verdict without a bundle is
 allowed only for needs_information; all other verdicts require a bundle.
 Policy evaluation verifies the bundle schema and bundle_id, but does not
-verify an Ed25519 signature; use "proofgate bundle verify --public-key" for
-that. A policy never closes reports or calls one false.
+verify a signature; use "proofgate bundle verify --public-key" for that. A
+policy never closes reports or calls one false.
 
 Flags:
   --policy FILE     Policy YAML; built-in default when omitted.

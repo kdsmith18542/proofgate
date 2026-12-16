@@ -86,6 +86,14 @@ This writes `.proofgate/keys/ed25519-private.pem` (mode `0600`) and
 private key secret. The tool refuses to overwrite existing keys. Use
 `--out DIR` to choose another directory.
 
+For a hybrid post-quantum-ready key pair instead, run
+`proofgate keygen --scheme hybrid`. It writes `hybrid-private.pem` and
+`hybrid-public.pem` (scheme `ed25519+ml-dsa-65`; both the Ed25519 and ML-DSA-65
+signatures are required to verify). The rest of the flow is identical — pass
+`--sign-key .proofgate/keys/hybrid-private.pem` and
+`--public-key .proofgate/keys/hybrid-public.pem`. See
+[signatures.md](signatures.md) for the exact key format and verification rules.
+
 ## 2. Prepare a tiny local repository
 
 These commands create a deliberately simple demonstration, not a real
@@ -206,7 +214,9 @@ proofgate bundle verify \
 ```
 
 Expect `Consistency: schema valid, bundle_id matches contents` and
-`Signature: VERIFIED (Ed25519, key id ...)`, exit `0`.
+`Signature: VERIFIED (Ed25519, key id ...)`, exit `0`. With a hybrid key the
+line is `Signature: VERIFIED (hybrid Ed25519 + ML-DSA-65, key id ...)`; the
+public-key file's scheme must match the bundle's signature scheme.
 
 Without `--public-key`, `bundle verify` checks the schema and `bundle_id` only.
 If the bundle is signed it prints a warning that the signature was **not**

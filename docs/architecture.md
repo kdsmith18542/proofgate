@@ -1,6 +1,6 @@
 # ProofGate architecture
 
-**Status:** early Go MVP slice (PG-101–PG-106) · **Updated:** 2026-12-16
+**Status:** early Go MVP slice (PG-101–PG-109, PG-202, PG-203) · **Updated:** 2026-12-16
 
 ProofGate turns an untrusted vulnerability report into a normalized claim and
 recipe, executes the recipe in an isolated Docker container against a base
@@ -22,7 +22,7 @@ host execution of the reproducer**.
 | `internal/workspace` | Resolve a commit and export it with `git archive` into a safe temporary snapshot. |
 | `internal/sandbox` | Hardened Docker CLI runner, fixed container environment, limits, bounded logs, cleanup. |
 | `internal/verifier` | Pure, deterministic exit-code classification, verdict rules, patch-check rules and mandatory limitations. |
-| `internal/evidence` | Bundle construction, redaction, artifacts, canonicalization, bundle ID, Ed25519 signing/verification, JSON Schema validation, Markdown rendering, safe writes. |
+| `internal/evidence` | Bundle construction, redaction, artifacts, canonicalization, bundle ID, Ed25519 and hybrid Ed25519 + ML-DSA-65 signing/verification, key parsing, JSON Schema validation, Markdown rendering, safe writes. |
 | `internal/policy` | Strict versioned policy YAML, fail-closed verdict routing, labels and non-accusatory follow-up messages. |
 | `internal/history` | Local SQLite verification metadata store, filtered queries and row-only retention. |
 | `internal/model` | Shared domain types that mirror evidence-bundle schema 0.1.0. |
@@ -183,19 +183,31 @@ sealed bundle that passes the embedded schema and bundle-ID verification.
   integer tokens, and disables HTML escaping. Go's escaping of U+2028/U+2029 is
   the one documented difference from strict RFC 8785; it is stable across
   sign/verify.
-- An Ed25519 signature covers the canonical full bundle with only `signature`
-  omitted. It therefore binds `bundle_id`, timestamps and run durations too.
-  `key_id` (SHA-256 of the raw public key) and `signed_at` are signature-block
-  metadata; `key_id` is checked against the supplied key, while `signed_at` is
-  not covered by the signature.
+- A signature covers the canonical full bundle with only `signature` omitted.
+  It therefore binds `bundle_id`, timestamps and run durations too. Two schemes
+  are implemented (see [signatures.md](signatures.md) for the full contract):
+  - `ed25519` (default): 64-byte Ed25519 signature over the canonical payload.
+    `key_id` is SHA-256 of the raw 32-byte Ed25519 public key.
+  - `ed25519+ml-dsa-65` (hybrid AND composition): signature bytes are the
+    64-byte Ed25519 signature followed by the 3309-byte ML-DSA-65 signature
+    (3373 bytes total), both over the domain-separated message
+    `proofgate:signature:ed25519+ml-dsa-65:v1:` plus the canonical payload.
+    Both components must verify; there is no single-component fallback.
+    `key_id` is SHA-256 of a separate domain prefix followed by the raw
+    Ed25519 and packed ML-DSA-65 public keys.
+- The scheme must match the verification key's scheme; candidate keys are
+  never tried speculatively and malformed or reordered hybrid key files are
+  rejected. `key_id` and `signed_at` are signature-block metadata; `key_id` is
+  checked against the supplied key, `scheme` is checked against the key, and
+  `signed_at` is not covered by the signature.
 - A bundle ID is a content identifier, **not** an authenticity proof: anyone
   can edit an unsigned bundle and recompute it. Authenticity requires a
   signature verified with a trusted public key.
 - `bundle verify` validates the raw JSON against the embedded schema with
   format assertions, strict decoding (unknown fields, duplicate keys, trailing
   data and non-schema spellings rejected), recomputes `bundle_id`, and when
-  `--public-key` is given requires and verifies the signature. Without a key it
-  reports signed content as **signature NOT verified**.
+  `--public-key` is given requires and verifies the signature with the matching
+  scheme. Without a key it reports signed content as **signature NOT verified**.
 
 `evidence.Build` writes one bounded log artifact per run (`logs/before-1.log`,
 `logs/after-1.log`, …), redacts recognised secrets before hashing/storing,
@@ -213,7 +225,7 @@ proofgate patch-check ...          # same flags, subject.head_commit required
 proofgate bundle verify --bundle FILE [--public-key FILE]
 proofgate policy validate|evaluate ...
 proofgate history [list|show|prune] ...
-proofgate keygen [--out DIR]
+proofgate keygen [--out DIR] [--scheme ed25519|hybrid]
 proofgate version
 ```
 
@@ -233,9 +245,11 @@ codes above.
 Default output is `<output_dir>/<bundle_id>/` (default
 `.proofgate/runs/<bundle_id>/`) with `bundle.json`, `bundle.md`, and `logs/`.
 `--out DIR` selects an exact directory. `keygen` defaults to `.proofgate/keys/`
-and refuses to overwrite existing keys; private keys are mode `0600`. Completed
-verifications are recorded in `.proofgate/history.db` unless `--no-history` or
-`history_path: ""` is set; history stores metadata only.
+and refuses to overwrite existing keys; private keys are mode `0600`. The
+default scheme writes `ed25519-private.pem`/`ed25519-public.pem`;
+`--scheme hybrid` writes two-block `hybrid-private.pem`/`hybrid-public.pem`
+files. Completed verifications are recorded in `.proofgate/history.db` unless
+`--no-history` or `history_path: ""` is set; history stores metadata only.
 
 Configuration is optional strict YAML (`proofgate.yml`/`proofgate.yaml` in the
 working directory, or `--config`). Keys: `version`, `runs_per_phase`,
@@ -250,9 +264,9 @@ there is no telemetry.
 
 ## Scope of this slice and deferred work
 
-Phase 1 P0 and the policy/history P1 tickets are implemented and tested:
-PG-101, PG-102, PG-103, PG-104, PG-105, PG-106, PG-107, PG-108, PG-202 and
-PG-203. The Docker runner and snapshot workspace are
+Phase 1 P0 and the policy/history/signing P1 tickets are implemented and
+tested: PG-101, PG-102, PG-103, PG-104, PG-105, PG-106, PG-107, PG-108, PG-109,
+PG-202 and PG-203. The Docker runner and snapshot workspace are
 unit-tested with an injected fake Docker CLI and live-tested by the GitHub
 Actions **Docker live checks** job on Ubuntu (Docker 29.4.2, digest-pinned
 `alpine`): isolation, network blocking, fixed environment, timeout cleanup,

@@ -93,9 +93,9 @@ proofgate policy evaluate --policy examples/policy.yml --verdict needs_informati
 
 `--verdict` without a bundle is allowed **only** for `needs_information`, the
 exit-3 preflight case. All other verdicts require a bundle. Policy evaluation
-checks the bundle schema and `bundle_id`; it does not verify an Ed25519
-signature — use `proofgate bundle verify --bundle ... --public-key ...` for
-that check. The JSON output is:
+checks the bundle schema and `bundle_id`; it does not verify a signature
+(Ed25519 or hybrid) — use
+`proofgate bundle verify --bundle ... --public-key ...` for that check. The JSON output is:
 
 ```json
 {

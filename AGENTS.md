@@ -20,7 +20,7 @@
 - Never test live third-party systems. Never add automatic exploitation or live-target scanning.
 - Never auto-close reports, publicly accuse reporters, or label a report “false” when the verdict is “not reproduced under these conditions.”
 - Keep evidence bundles conforming to `schemas/evidence-bundle.schema.json`. Version any breaking change. Update the example and docs with it.
-- Signing is optional but, when present, must cover the canonical bundle; write a test that detects tampering.
+- Signing is optional but, when present, must cover the canonical bundle; write a test that detects tampering. Hybrid `ed25519+ml-dsa-65` signatures require both components (AND composition), bind the scheme via domain separation, and fail closed on scheme/key mismatch; never silently fall back to Ed25519-only or accept a reordered/malformed key file. Do not hand-roll PQC primitives.
 - No telemetry or external calls by default. Any network use must be explicit, documented and off in tests unless mocked.
 - CI hygiene: `go test -race ./...`, `go vet ./...`, `gofmt -l .` must be clean. Add fixtures for normal, failing, timeout and malformed inputs.
 - Do not overwrite or silently rewrite another agent's or the owner's uncommitted work. Check the working tree first.

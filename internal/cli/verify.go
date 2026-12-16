@@ -47,7 +47,7 @@ func parseVerifyFlags(command string, args []string, stdout, stderr io.Writer) (
 	fs.StringVar(&opts.image, "image", "", "digest-pinned image reference override")
 	fs.StringVar(&opts.out, "out", "", "exact output directory")
 	fs.StringVar(&opts.config, "config", "", "YAML config path")
-	fs.StringVar(&opts.signKey, "sign-key", "", "Ed25519 private key PEM path")
+	fs.StringVar(&opts.signKey, "sign-key", "", "signing private key PEM path (Ed25519 or hybrid Ed25519 + ML-DSA-65)")
 	fs.IntVar(&opts.runs, "runs", 0, "override runs_per_phase (1-50)")
 	fs.BoolVar(&opts.noHistory, "no-history", false, "do not record local verification history")
 	if err := fs.Parse(args); err != nil {
@@ -333,11 +333,11 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 		if readErr != nil {
 			return usageError(stderr, "read signing key: %v", readErr)
 		}
-		privateKey, parseErr := evidence.ParsePrivateKeyPEM(keyPEM)
+		signingKey, parseErr := evidence.ParseSigningKeyPEM(keyPEM)
 		if parseErr != nil {
 			return usageError(stderr, "parse signing key: %v", parseErr)
 		}
-		if err := evidence.Sign(built.Bundle, privateKey); err != nil {
+		if err := evidence.SignBundle(built.Bundle, signingKey); err != nil {
 			return usageError(stderr, "sign evidence bundle: %v", err)
 		}
 	}
