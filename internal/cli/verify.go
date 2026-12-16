@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"proofgate/internal/assist"
 	"proofgate/internal/config"
 	"proofgate/internal/evidence"
 	"proofgate/internal/imagebuild"
@@ -34,6 +35,12 @@ type verifyOptions struct {
 	composeService    string
 	devcontainer      string
 	allowBuildNetwork bool
+	assist            bool
+	assistPolicy      string
+	assistEndpoint    string
+	assistModel       string
+	assistKeyFile     string
+	assistLog         string
 	out               string
 	config            string
 	signKey           string
@@ -60,6 +67,12 @@ func parseVerifyFlags(command string, args []string, stdout, stderr io.Writer) (
 	fs.StringVar(&opts.composeService, "compose-service", "", "service name for --compose-file when the file defines multiple services")
 	fs.StringVar(&opts.devcontainer, "devcontainer", "", "devcontainer.json file (or directory) defining the sandbox image")
 	fs.BoolVar(&opts.allowBuildNetwork, "allow-build-network", false, "allow network access during Dockerfile build RUN steps (default: disabled)")
+	fs.BoolVar(&opts.assist, "assist", false, "use an explicitly opted-in BYO-key model assistant to propose a missing recipe")
+	fs.StringVar(&opts.assistPolicy, "assist-policy", "", "strict YAML allowlist policy for --assist")
+	fs.StringVar(&opts.assistEndpoint, "assist-endpoint", "", "OpenAI-compatible chat completions endpoint URL for --assist")
+	fs.StringVar(&opts.assistModel, "assist-model", "", "model name for --assist")
+	fs.StringVar(&opts.assistKeyFile, "assist-key-file", "", "file containing the operator-supplied API key for --assist")
+	fs.StringVar(&opts.assistLog, "assist-log", "", "standalone assistant action log path (default under output directory)")
 	fs.StringVar(&opts.out, "out", "", "exact output directory")
 	fs.StringVar(&opts.config, "config", "", "YAML config path")
 	fs.StringVar(&opts.signKey, "sign-key", "", "signing private key PEM path (Ed25519 or hybrid Ed25519 + ML-DSA-65)")
@@ -102,6 +115,10 @@ func parseVerifyFlags(command string, args []string, stdout, stderr io.Writer) (
 	case opts.allowBuildNetwork && buildSources == 0:
 		return opts, true, usageError(stderr, "--allow-build-network requires --dockerfile, --compose-file or --devcontainer")
 	}
+	assistFlagsUsed := opts.assistPolicy != "" || opts.assistEndpoint != "" || opts.assistModel != "" || opts.assistKeyFile != "" || opts.assistLog != ""
+	if assistFlagsUsed && !opts.assist {
+		return opts, true, usageError(stderr, "--assist-policy, --assist-endpoint, --assist-model, --assist-key-file and --assist-log require --assist")
+	}
 	return opts, false, 0
 }
 
@@ -119,7 +136,7 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 		fmt.Fprintf(stderr, "proofgate %s: using config %s\n", command, cfgPath)
 	}
 
-	report, err := ingest.ParseFile(opts.report)
+	report, err := ingest.ParseFileWithOptions(opts.report, ingest.ParseOptions{AllowMissingRecipe: opts.assist})
 	if err != nil {
 		if errors.Is(err, ingest.ErrIncomplete) {
 			fmt.Fprintf(stderr, "proofgate %s: needs_information: %v\n", command, err)
@@ -162,21 +179,63 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 		return usageError(stderr, "prepare sandbox image source: %v", err)
 	}
 
-	if opts.runs != 0 {
-		report.Recipe.RunsPerPhase = opts.runs
-	} else if report.Recipe.RunsPerPhase == 0 {
-		// The config value is the default for reports that do not specify a
-		// recipe run count. An explicit recipe run count is part of the claim.
-		report.Recipe.RunsPerPhase = cfg.RunsPerPhase
+	prepareRecipe := func() (model.Recipe, error) {
+		if opts.runs != 0 {
+			report.Recipe.RunsPerPhase = opts.runs
+		} else if report.Recipe.RunsPerPhase == 0 {
+			// The config value is the default for reports that do not specify a
+			// recipe run count. An explicit recipe run count is part of the claim.
+			report.Recipe.RunsPerPhase = cfg.RunsPerPhase
+		}
+		value, err := recipe.Normalize(report.Recipe)
+		if err != nil {
+			return model.Recipe{}, err
+		}
+		if err := recipe.Validate(value); err != nil {
+			return model.Recipe{}, err
+		}
+		return value, nil
 	}
-	recipeValue, err := recipe.Normalize(report.Recipe)
-	if err != nil {
-		fmt.Fprintf(stderr, "proofgate %s: needs_information: invalid recipe: %v\n", command, err)
-		return ExitNeedsInformation
+	var recipeValue model.Recipe
+	recipeReady := false
+	if report.RecipePresent {
+		recipeValue, err = prepareRecipe()
+		if err != nil {
+			fmt.Fprintf(stderr, "proofgate %s: needs_information: invalid recipe: %v\n", command, err)
+			return ExitNeedsInformation
+		}
+		recipeReady = true
 	}
-	if err := recipe.Validate(recipeValue); err != nil {
-		fmt.Fprintf(stderr, "proofgate %s: needs_information: invalid recipe: %v\n", command, err)
-		return ExitNeedsInformation
+
+	var assistPolicy *assist.Policy
+	var assistClient *assist.Client
+	var assistLogPath string
+	var assistUsed bool
+	var assistLogBytes []byte
+	var assistLogTruncated bool
+	if !recipeReady {
+		if !opts.assist {
+			fmt.Fprintf(stderr, "proofgate %s: needs_information: recipe is required\n", command)
+			return ExitNeedsInformation
+		}
+		if opts.assistPolicy == "" || opts.assistEndpoint == "" || opts.assistModel == "" || opts.assistKeyFile == "" {
+			return usageError(stderr, "--assist with a missing recipe requires --assist-policy, --assist-endpoint, --assist-model and --assist-key-file")
+		}
+		assistPolicy, err = assist.LoadPolicyFile(opts.assistPolicy)
+		if err != nil {
+			return usageError(stderr, "%v", err)
+		}
+		if err := assistPolicy.Authorize(report.Claim.Source, report.Subject.Repo); err != nil {
+			return usageError(stderr, "assistant not allowed: %v", err)
+		}
+		assistClient, err = assist.NewClient(opts.assistEndpoint, opts.assistModel, opts.assistKeyFile, assistPolicy.RequestTimeout)
+		if err != nil {
+			return usageError(stderr, "%v", err)
+		}
+		assistLogPath, err = resolveAssistLogPath(opts.assistLog, opts.out, cfg.OutputDir)
+		if err != nil {
+			return usageError(stderr, "assist log: %v", err)
+		}
 	}
 
 	patchRequested := report.Subject.HeadCommit != ""
@@ -246,6 +305,55 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 		MemoryMB:       cfg.MemoryMB,
 		CPUMillis:      cfg.CPUMillis,
 	}
+	if !recipeReady {
+		assistUsed = true
+		fmt.Fprintf(stderr, "proofgate %s: assistant completion enabled by policy (max_steps=%d, network disabled in sandbox)\n", command, assistPolicy.MaxSteps)
+		outcome, assistErr := assist.Complete(ctx, assistClient, runner, assist.Request{
+			Claim:         report.Claim,
+			Subject:       report.Subject,
+			ReportText:    report.RawText,
+			BaseCommit:    baseSnap.Commit,
+			SnapshotDir:   baseSnap.Dir,
+			ImageRef:      imageResult.ImageRef.Pinned,
+			Limits:        limits,
+			PidsLimit:     cfg.PidsLimit,
+			TmpfsMB:       cfg.TmpfsMB,
+			LogLimitBytes: cfg.LogLimitBytes,
+		}, assistPolicy.MaxSteps)
+		assistLogBytes = outcome.Log
+		assistLogTruncated = outcome.LogTruncated
+		standalone := standaloneAssistLog(assistLogBytes, assistLogTruncated)
+		standalone, _ = evidence.RedactLog(standalone)
+		if writeErr := writeAssistLogFile(assistLogPath, standalone); writeErr != nil {
+			if assistErr != nil {
+				fmt.Fprintf(stderr, "proofgate %s: assistant failed: %v; also failed to write action log: %v\n", command, assistErr, writeErr)
+			} else {
+				fmt.Fprintf(stderr, "proofgate %s: failed to write assistant action log: %v\n", command, writeErr)
+			}
+			return ExitError
+		}
+		fmt.Fprintf(stderr, "proofgate %s: assistant action log: %s\n", command, assistLogPath)
+		if assistErr != nil {
+			if ctx.Err() != nil {
+				fmt.Fprintf(stderr, "proofgate %s: interrupted: %v\n", command, ctx.Err())
+				return ExitError
+			}
+			if errors.Is(assistErr, assist.ErrNoRecipe) {
+				fmt.Fprintf(stderr, "proofgate %s: needs_information: %v\n", command, assistErr)
+				return ExitNeedsInformation
+			}
+			fmt.Fprintf(stderr, "proofgate %s: assistant failed: %v\n", command, assistErr)
+			return ExitError
+		}
+		report.Recipe = outcome.Recipe
+		recipeValue, err = prepareRecipe()
+		if err != nil {
+			fmt.Fprintf(stderr, "proofgate %s: needs_information: invalid assistant recipe: %v\n", command, err)
+			return ExitNeedsInformation
+		}
+		recipeReady = true
+	}
+
 	runInputs := make([]evidence.RunInput, 0, recipeValue.RunsPerPhase)
 	if patchRequested {
 		runInputs = make([]evidence.RunInput, 0, recipeValue.RunsPerPhase*2)
@@ -352,6 +460,9 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 	if imageResult.Pulled {
 		limitations = append(limitations, "The sandbox image was fetched by an explicit operator-requested pull before verification; the verification runs themselves used the isolation settings recorded in this bundle.")
 	}
+	if assistUsed {
+		limitations = append(limitations, "An explicitly enabled language-model assistant was used to propose commands and/or a reproduction recipe; model output is untrusted. Every proposed command ran only through the Docker sandbox with network disabled, bounded resources and no host secrets, and the verdict was computed deterministically from the recorded runs. The assistant action log is included as a bundle artifact.")
+	}
 	limitations = append(limitations,
 		"This bundle was produced by ProofGate's deterministic verifier; no language model was used to decide the verdict.",
 		"An optional signature, when present, binds the canonical bundle content to a signing key; it does not by itself prove the claim or establish that the signer is trustworthy.",
@@ -400,6 +511,15 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 			Description: description,
 		}
 	}
+	var assistLog *evidence.BuildLogInput
+	if assistUsed {
+		assistLog = &evidence.BuildLogInput{
+			Data:        append([]byte(nil), assistLogBytes...),
+			Truncated:   assistLogTruncated,
+			Description: "Output of agent-assisted completion",
+			Redacted:    true,
+		}
+	}
 
 	built, err := evidence.Build(evidence.BuildInput{
 		Generator:       version.Generator(),
@@ -414,6 +534,7 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 		CreatedAt:       deps.now().UTC(),
 		LogExcerptBytes: cfg.LogExcerptBytes,
 		BuildLog:        buildLog,
+		AssistLog:       assistLog,
 	})
 	if err != nil {
 		return usageError(stderr, "build evidence bundle: %v", err)

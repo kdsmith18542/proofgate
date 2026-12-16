@@ -260,6 +260,38 @@ func TestBuildLogArtifactRedactionAndTruncation(t *testing.T) {
 	if len(built2.Bundle.Artifacts) != 3 || built2.Bundle.Artifacts[2].Path != "logs/build.log" || built2.Bundle.Artifacts[2].SizeBytes != 0 {
 		t.Fatalf("empty build log artifacts = %+v", built2.Bundle.Artifacts)
 	}
+
+	// The optional assistant action log has its own artifact path and honors
+	// the caller-declared redacted flag.
+	in3 := sampleInput()
+	in3.AssistLog = &BuildLogInput{
+		Data:        []byte("step 1: action=run token=[REDACTED]\n"),
+		Truncated:   true,
+		Description: "Output of agent-assisted completion",
+		Redacted:    true,
+	}
+	built3 := sealedBuilt(t, in3)
+	if len(built3.Bundle.Artifacts) != 3 {
+		t.Fatalf("assist log artifacts = %d, want 3", len(built3.Bundle.Artifacts))
+	}
+	assistArtifact := built3.Bundle.Artifacts[2]
+	if assistArtifact.Path != "logs/assist.log" || !assistArtifact.Redacted || !strings.Contains(assistArtifact.Description, "truncated") {
+		t.Fatalf("assist log artifact = %+v", assistArtifact)
+	}
+	if !strings.Contains(string(built3.Files["logs/assist.log"]), TruncationMarker) {
+		t.Fatalf("assist log missing truncation marker")
+	}
+
+	// The exported redaction helper matches stored-log behavior and is
+	// idempotent.
+	redacted, changed := RedactLog([]byte("api_token=ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"))
+	if !changed || strings.Contains(string(redacted), "ghp_aaaaaaaa") || !strings.Contains(string(redacted), "[REDACTED]") {
+		t.Fatalf("RedactLog = %q changed=%v", redacted, changed)
+	}
+	again, changedAgain := RedactLog(redacted)
+	if changedAgain || !bytes.Equal(again, redacted) {
+		t.Fatalf("RedactLog not idempotent: %q changed=%v", again, changedAgain)
+	}
 }
 
 func TestBundleIDIsDeterministicAcrossTiming(t *testing.T) {

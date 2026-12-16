@@ -14,7 +14,8 @@ the manual walkthrough below explains each step.
 > environment, timeout cleanup, signed patch verification, `not_reproduced`,
 > `inconclusive` paths, explicit image builds (Dockerfile, Compose,
 > devcontainer; CI run `49880338557`) and the deliberately vulnerable demo
-> below. The current
+> below. Optional assistant completion is covered by mocked-endpoint and
+> fake-sandbox tests; CI makes no real external model call. The current
 > Windows 10 1909 host cannot run Docker
 > Desktop without an OS update and elevation, so the exact commands below were
 > not run on this host; use a supported Docker host or CI. If Docker is
@@ -283,6 +284,76 @@ checked without Docker:
 proofgate bundle verify --bundle examples/evidence-bundle.example.json
 ```
 
+## 7. Optional agent-assisted completion (off by default)
+
+The core verification path never calls a model. If a report omits its recipe,
+normal `verify` exits `3` (`needs_information`). An operator can explicitly opt
+in to an OpenAI-compatible model endpoint with their own key and a strict
+allowlist policy (see [examples/assist-policy.yml](../examples/assist-policy.yml)):
+
+```yaml
+# assist-policy.yml — edit the exact repository and source for your report
+version: 1
+enabled: true
+allow_report_sources:
+  - manual
+allow_repositories:
+  - example.invalid/proofgate-demo
+max_steps: 4
+request_timeout_seconds: 30
+```
+
+```sh
+printf '%s\n' "$MODEL_API_KEY" > /tmp/proofgate-assist-key
+chmod 600 /tmp/proofgate-assist-key
+
+proofgate verify \
+  --report report-without-recipe.json \
+  --repo "$DEMO" \
+  --image "$IMAGE" \
+  --out out \
+  --assist \
+  --assist-policy assist-policy.yml \
+  --assist-endpoint https://api.example.invalid/v1/chat/completions \
+  --assist-model your-model-name \
+  --assist-key-file /tmp/proofgate-assist-key \
+  --assist-log out/assist.log
+```
+
+Behavior and requirements:
+
+- `--assist` requires `--assist-policy`, `--assist-endpoint`, `--assist-model`
+  and `--assist-key-file`. Unknown policy fields, disabled policies, empty or
+  duplicate allowlists and out-of-range `max_steps` (1–10) or
+  `request_timeout_seconds` (1–300) fail closed. Report source and exact
+  `subject.repo` must both match the allowlist.
+- The endpoint must be `https`, or `http` only for a loopback host (for local
+  mocks/proxies). Embedded credentials, fragments, redirects and environment
+  proxies are refused. The API key is read only from the file, sent only in the
+  Authorization header, scrubbed from returned content/errors, and never
+  logged, bundled or passed to the sandbox.
+- Reports that already contain a recipe are verified normally and do not call
+  the model.
+- The model receives report metadata, a bounded/redacted report excerpt and,
+  on later turns, redacted sandbox output marked as untrusted data. It must
+  return one strict JSON object per turn: `run` (argv command), `recipe`, or
+  `stop`. Invalid responses are rejected and returned for correction within
+  `max_steps`.
+- Every `run` command executes only through the hardened Docker sandbox in the
+  base snapshot (`--network=none`, read-only root and `/workspace`, non-root,
+  bounded resources and output); there is no host execution or network
+  override. A proposed recipe is validated and then verified through the
+  normal deterministic before/after pipeline.
+- All actions are redacted best effort and logged to a mode-`0600` standalone
+  file (default `<--out or output_dir>/assist.log` or `--assist-log`) even if
+  the assistant stops or the API fails, and included as `logs/assist.log` in
+  the bundle when verification proceeds. Bundles carry an assistant-used
+  limitation.
+- Assistant `stop` or no valid recipe within `max_steps` exits `3`
+  (`needs_information`) with no bundle; model/transport failures exit `1`.
+  The assistant log is still written. No real external provider is called by
+  the test suite; tests use mocked local HTTP endpoints and fake sandboxes.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -290,7 +361,7 @@ proofgate bundle verify --bundle examples/evidence-bundle.example.json
 | 0 | `reproduced` (or non-verification command succeeded) |
 | 1 | usage, config, I/O, signing, Docker or other operational error |
 | 2 | `not_reproduced` |
-| 3 | `needs_information` — incomplete/malformed report, recipe, image/build definition or commit; no bundle |
+| 3 | `needs_information` — incomplete/malformed report, recipe, image/build definition, commit, or assistant stop/no recipe; no bundle |
 | 4 | `inconclusive` — timeout, error or conflicting vulnerable-phase runs |
 
 `patch-check` uses the same codes. A patch that does not pass is recorded in
@@ -367,6 +438,9 @@ routing and non-accusatory follow-up comments. See [policy.md](policy.md) and
 | `unsafe archive: ... symlink ...` | The selected commit contains a symlink; this slice rejects symlinks when snapshotting. |
 | `inconclusive` with `timeout` runs | Raise `timeout_seconds` only after checking that the recipe is not hanging; review `runs[]` and logs. |
 | `Patch check did not pass` | The after runs still showed the signal, were inconsistent/timed out, or the before phase never reproduced the signal. See `patch_check.note`. |
+| `--assist` error / missing flags | `--assist` needs `--assist-policy`, `--assist-endpoint`, `--assist-model` and `--assist-key-file`; the policy source/repo must match exactly. Reports with a recipe ignore the assistant. |
+| Assistant `needs_information` / exit 3 | The model returned `stop` or no valid recipe within `max_steps`. Review the standalone assistant log; no bundle was written. |
+| `assistant failed` / exit 1 | The model endpoint was unreachable, returned non-HTTP-200/malformed/oversized data, timed out, or redirected. Check the endpoint policy, key file and `request_timeout_seconds`; the action log is still written. |
 
 For the security model and remaining risks, read
 [threat-model.md](threat-model.md). For internals, see

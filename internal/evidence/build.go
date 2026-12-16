@@ -86,8 +86,8 @@ func Build(in BuildInput) (*Built, error) {
 	}
 
 	runs := make([]model.Run, 0, len(in.Runs))
-	artifacts := make([]model.Artifact, 0, len(in.Runs)+1)
-	files := make(map[string][]byte, len(in.Runs)+1)
+	artifacts := make([]model.Artifact, 0, len(in.Runs)+2)
+	files := make(map[string][]byte, len(in.Runs)+2)
 	seen := make(map[string]struct{}, len(in.Runs))
 	anyTruncated := false
 
@@ -155,39 +155,46 @@ func Build(in BuildInput) (*Built, error) {
 		})
 	}
 
-	if in.BuildLog != nil {
-		stored, redacted := redactLog(in.BuildLog.Data)
-		if in.BuildLog.Truncated {
+	addOptionalLog := func(path string, input *BuildLogInput, defaultDescription string) {
+		if input == nil {
+			return
+		}
+		stored, redacted := redactLog(input.Data)
+		if input.Redacted {
+			redacted = true
+		}
+		if input.Truncated {
 			anyTruncated = true
 			stored = appendTruncationMarker(stored)
 		}
-		const buildLogPath = logsDir + "/build.log"
 		sum := sha256.Sum256(stored)
-		buildSHA := hex.EncodeToString(sum[:])
-		description := in.BuildLog.Description
+		logSHA := hex.EncodeToString(sum[:])
+		description := input.Description
 		if strings.TrimSpace(description) == "" {
-			description = "Output of sandbox image preparation"
+			description = defaultDescription
 		}
 		var flags []string
 		if redacted {
 			flags = append(flags, "redacted")
 		}
-		if in.BuildLog.Truncated {
+		if input.Truncated {
 			flags = append(flags, "truncated by runner")
 		}
 		if len(flags) > 0 {
 			description += " (" + strings.Join(flags, "; ") + ")"
 		}
-		files[buildLogPath] = stored
+		files[path] = stored
 		artifacts = append(artifacts, model.Artifact{
-			Path:        buildLogPath,
-			SHA256:      buildSHA,
+			Path:        path,
+			SHA256:      logSHA,
 			MediaType:   "text/plain",
 			SizeBytes:   int64(len(stored)),
 			Redacted:    redacted,
 			Description: description,
 		})
 	}
+	addOptionalLog(logsDir+"/build.log", in.BuildLog, "Output of sandbox image preparation")
+	addOptionalLog(logsDir+"/assist.log", in.AssistLog, "Output of agent-assisted completion")
 
 	limitations := make([]string, 0, len(in.Limitations)+2)
 	for i, limitation := range in.Limitations {

@@ -92,6 +92,25 @@ Inputs and flags:
                        Without it the bundle is sealed and valid but unsigned.
   --no-history         Do not record this verification in local SQLite history.
                        History failures are warnings; the bundle stays authoritative.
+  --assist             Opt in to agent-assisted completion when the report omits
+                       its recipe. Off by default; requires --assist-policy,
+                       --assist-endpoint, --assist-model and --assist-key-file.
+                       Reports that already contain a recipe are verified
+                       normally and do not call the model.
+  --assist-policy FILE Strict YAML allowlist policy (version: 1, enabled: true,
+                       allow_report_sources, allow_repositories, optional
+                       max_steps 1-10 and request_timeout_seconds 1-300).
+                       Source/repository matching is exact and fail-closed.
+  --assist-endpoint URL OpenAI-compatible chat-completions endpoint for
+                       --assist. Must be https, or http only for loopback.
+                       Redirects and environment proxies are not used.
+  --assist-model NAME  Model name sent to the assistant endpoint.
+  --assist-key-file FILE
+                       File containing the operator-supplied API key (BYO key).
+                       Never logged, bundled or passed to the sandbox.
+  --assist-log FILE    Standalone redacted assistant action log path. Default:
+                       <--out or output_dir>/assist.log. The action log is also
+                       included as logs/assist.log in the bundle when produced.
   -h, --help           Show this help.
 
 Configuration keys (proofgate.yml): version, runs_per_phase, timeout_seconds,
@@ -105,8 +124,12 @@ Set history_path: "" to disable local history. retention_days prunes history row
 The Docker daemon must be reachable. A prebuilt image must exist locally unless
 --pull is passed; build sources are operator-supplied and never read from the
 report. Builds record the resulting local image ID as subject.base_image_digest.
-ProofGate never pulls implicitly and never builds or tests live third-party
-systems.
+The core verification path uses no language model. Optional --assist completion
+sends the opted-in report text to the operator-supplied model endpoint, runs
+every proposed command only in the Docker sandbox with network disabled, logs
+all actions, and still computes the verdict deterministically from recorded
+runs. ProofGate never pulls implicitly and never builds or tests live
+third-party systems.
 `, command, requiredPatch, exitCodeHelp)
 }
 

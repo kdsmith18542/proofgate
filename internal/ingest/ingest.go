@@ -106,6 +106,26 @@ type Report struct {
 	Recipe    recipe.Input
 	RawSHA256 string
 	Format    string
+	// RecipePresent reports whether the report supplied a recipe metadata
+	// field. It is always true for reports parsed with the default ParseFile;
+	// ParseFileWithOptions may allow a missing recipe for agent-assisted
+	// completion, in which case Recipe is the zero value and RecipePresent is
+	// false.
+	RecipePresent bool
+	// RawText is a copy of the raw report bytes that were hashed into
+	// RawSHA256. Report content is untrusted data; callers must not treat it
+	// as instructions.
+	RawText []byte
+}
+
+// ParseOptions controls optional ingestion behavior. The zero value is the
+// strict default used by ParseFile: every report must contain a valid recipe.
+type ParseOptions struct {
+	// AllowMissingRecipe permits a report to omit its recipe metadata so a
+	// caller such as explicitly enabled agent-assisted completion can attempt
+	// to propose one. A recipe that is present must still be valid. Claim and
+	// subject remain mandatory and strictly validated.
+	AllowMissingRecipe bool
 }
 
 // fallbacks are the values an adapter can supply when the report metadata
@@ -121,11 +141,16 @@ type fallbacks struct {
 // format is detected from content (see the package documentation). See
 // ErrIncomplete for how content and I/O failures are reported.
 func ParseFile(path string) (*Report, error) {
+	return ParseFileWithOptions(path, ParseOptions{})
+}
+
+// ParseFileWithOptions is ParseFile with explicit options. See ParseOptions.
+func ParseFileWithOptions(path string, opts ParseOptions) (*Report, error) {
 	raw, err := readReportFile(path)
 	if err != nil {
 		return nil, err
 	}
-	return parseReport(raw)
+	return parseReportWithOptions(raw, opts)
 }
 
 // readReportFile reads at most maxReportBytes from path. Errors opening or
@@ -151,6 +176,10 @@ func readReportFile(path string) ([]byte, error) {
 // parseReport detects the format of raw and builds the normalized Report. raw
 // is the untouched file content and is what gets hashed.
 func parseReport(raw []byte) (*Report, error) {
+	return parseReportWithOptions(raw, ParseOptions{})
+}
+
+func parseReportWithOptions(raw []byte, opts ParseOptions) (*Report, error) {
 	if len(raw) == 0 {
 		return nil, incomplete("report is empty")
 	}
@@ -184,7 +213,7 @@ func parseReport(raw []byte) (*Report, error) {
 	if err != nil {
 		return nil, err
 	}
-	return buildReport(raw, format, doc, fb)
+	return buildReport(raw, format, doc, fb, opts)
 }
 
 // decodeJSONReport classifies a JSON file as a normalized report, a GitHub
@@ -276,7 +305,7 @@ func decodeMarkdownReport(body []byte) (string, reportDoc, fallbacks, error) {
 
 // buildReport turns decoded metadata plus adapter fallbacks into a validated
 // Report and hashes the untouched raw bytes.
-func buildReport(raw []byte, format string, doc reportDoc, fb fallbacks) (*Report, error) {
+func buildReport(raw []byte, format string, doc reportDoc, fb fallbacks, opts ParseOptions) (*Report, error) {
 	if doc.ReportVersion != nil && *doc.ReportVersion != ReportVersion {
 		return nil, incomplete("unsupported report_version %d; this build supports report_version %d", *doc.ReportVersion, ReportVersion)
 	}
@@ -289,29 +318,36 @@ func buildReport(raw []byte, format string, doc reportDoc, fb fallbacks) (*Repor
 	if err != nil {
 		return nil, err
 	}
-	if doc.Recipe == nil {
-		return nil, incomplete("recipe is required")
+	recipePresent := doc.Recipe != nil
+	var input recipe.Input
+	if !recipePresent {
+		if !opts.AllowMissingRecipe {
+			return nil, incomplete("recipe is required")
+		}
+	} else {
+		// Normalize without keeping the result: this checks the recipe with the
+		// same rules the CLI and runner use. Report.Recipe keeps the raw Input so
+		// the caller can apply defaults (and its own config/flag overrides).
+		if _, err := recipe.Normalize(*doc.Recipe); err != nil {
+			return nil, incomplete("recipe: %v", err)
+		}
+		input = *doc.Recipe
+		input.Command = append([]string(nil), doc.Recipe.Command...)
 	}
-	// Normalize without keeping the result: this checks the recipe with the
-	// same rules the CLI and runner use. Report.Recipe keeps the raw Input so
-	// the caller can apply defaults (and its own config/flag overrides).
-	if _, err := recipe.Normalize(*doc.Recipe); err != nil {
-		return nil, incomplete("recipe: %v", err)
-	}
-	input := *doc.Recipe
-	input.Command = append([]string(nil), doc.Recipe.Command...)
 
 	sum := sha256.Sum256(raw)
 	digest := hex.EncodeToString(sum[:])
 	claim.ReportSHA256 = digest
 
 	return &Report{
-		Claim:     claim,
-		Subject:   subject,
-		BaseImage: baseImage,
-		Recipe:    input,
-		RawSHA256: digest,
-		Format:    format,
+		Claim:         claim,
+		Subject:       subject,
+		BaseImage:     baseImage,
+		Recipe:        input,
+		RawSHA256:     digest,
+		Format:        format,
+		RecipePresent: recipePresent,
+		RawText:       append([]byte(nil), raw...),
 	}, nil
 }
 

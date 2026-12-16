@@ -61,6 +61,7 @@ recipe:
 | `subject.base_commit` | yes | 7-64 lowercase hexadecimal characters. ProofGate resolves it to the full object ID in `--repo`. |
 | `subject.head_commit` | no | Candidate patched commit, same format. Its presence enables the `after` phase; `patch-check` requires it. |
 | `subject.base_image` | no | Digest-pinned image: `repository@sha256:<64 lowercase hex>` or a local `sha256:<64 hex>` image ID. Tags and other digests are rejected. `--image` overrides it; `--dockerfile`/`--compose-file`/`--devcontainer` override it with an operator-supplied build. The image must already exist locally unless `--pull` is passed; ProofGate never pulls implicitly. |
+| `recipe` | yes* | *Required by default. With the explicit `proofgate verify --assist` opt-in plus allowlist policy and BYO model endpoint/key, a report may omit `recipe` so the assistant can propose one; claim and subject remain mandatory and any present recipe must be valid. |
 | `recipe.type` | yes | `shell`, `go_test` or `command`. |
 | `recipe.command` | shell/command: yes | Non-empty array of non-empty argv strings, no NUL bytes. The array is executed directly inside the container, never through a host shell. Use `["sh", "-c", "..."]` for shell syntax. `go_test` defaults to `["go", "test", "./..."]`. |
 | `recipe.runs_per_phase` | no | 1-50, default 3. CLI `--runs` overrides it; otherwise config `runs_per_phase` is the default when omitted. |

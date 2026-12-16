@@ -80,6 +80,44 @@ inputs:
       containers always run with network disabled.
     required: false
     default: 'false'
+  assist:
+    description: >-
+      Opt in to agent-assisted completion when the report omits its recipe.
+      Off by default; requires assist-policy, assist-endpoint, assist-model and
+      assist-key-file. Reports that already contain a recipe are verified
+      normally and do not call the model.
+    required: false
+    default: 'false'
+  assist-policy:
+    description: >-
+      Path to the strict YAML assistant allowlist policy (see
+      examples/assist-policy.yml). Source and repository matching is exact.
+    required: false
+    default: ''
+  assist-endpoint:
+    description: >-
+      OpenAI-compatible chat-completions endpoint URL for assist. Must be https
+      unless the host is loopback; redirects and environment proxies are not
+      used.
+    required: false
+    default: ''
+  assist-model:
+    description: Model name sent to assist-endpoint.
+    required: false
+    default: ''
+  assist-key-file:
+    description: >-
+      Path to a file containing the operator-supplied model API key. Create it
+      from a secret in a previous step; it is never logged, bundled or passed
+      to the sandbox.
+    required: false
+    default: ''
+  assist-log:
+    description: >-
+      Optional standalone redacted assistant action log path. The log is also
+      included as logs/assist.log in the evidence bundle.
+    required: false
+    default: ''
   config:
     description: Optional path to a proofgate.yml configuration file.
     required: false
@@ -190,6 +228,12 @@ runs:
         INPUT_COMPOSE_SERVICE: ${{ inputs.compose-service }}
         INPUT_DEVCONTAINER: ${{ inputs.devcontainer }}
         INPUT_ALLOW_BUILD_NETWORK: ${{ inputs.allow-build-network }}
+        INPUT_ASSIST: ${{ inputs.assist }}
+        INPUT_ASSIST_POLICY: ${{ inputs.assist-policy }}
+        INPUT_ASSIST_ENDPOINT: ${{ inputs.assist-endpoint }}
+        INPUT_ASSIST_MODEL: ${{ inputs.assist-model }}
+        INPUT_ASSIST_KEY_FILE: ${{ inputs.assist-key-file }}
+        INPUT_ASSIST_LOG: ${{ inputs.assist-log }}
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_RUNS: ${{ inputs.runs }}
         INPUT_SIGN_KEY: ${{ inputs.sign-key }}
@@ -228,6 +272,12 @@ runs:
         if [ -n "${INPUT_COMPOSE_SERVICE}" ]; then args+=(--compose-service "${INPUT_COMPOSE_SERVICE}"); fi
         if [ -n "${INPUT_DEVCONTAINER}" ]; then args+=(--devcontainer "${INPUT_DEVCONTAINER}"); fi
         if [ "${INPUT_ALLOW_BUILD_NETWORK}" = "true" ]; then args+=(--allow-build-network); fi
+        if [ "${INPUT_ASSIST}" = "true" ]; then args+=(--assist); fi
+        if [ -n "${INPUT_ASSIST_POLICY}" ]; then args+=(--assist-policy "${INPUT_ASSIST_POLICY}"); fi
+        if [ -n "${INPUT_ASSIST_ENDPOINT}" ]; then args+=(--assist-endpoint "${INPUT_ASSIST_ENDPOINT}"); fi
+        if [ -n "${INPUT_ASSIST_MODEL}" ]; then args+=(--assist-model "${INPUT_ASSIST_MODEL}"); fi
+        if [ -n "${INPUT_ASSIST_KEY_FILE}" ]; then args+=(--assist-key-file "${INPUT_ASSIST_KEY_FILE}"); fi
+        if [ -n "${INPUT_ASSIST_LOG}" ]; then args+=(--assist-log "${INPUT_ASSIST_LOG}"); fi
         if [ -n "${INPUT_CONFIG}" ]; then args+=(--config "${INPUT_CONFIG}"); fi
         if [ -n "${INPUT_RUNS}" ]; then args+=(--runs "${INPUT_RUNS}"); fi
         if [ -n "${INPUT_SIGN_KEY}" ]; then args+=(--sign-key "${INPUT_SIGN_KEY}"); fi

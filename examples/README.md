@@ -12,6 +12,7 @@ is included.
 | [`logs/`](logs/) | Stored log artifacts referenced by the example bundle. Artifact paths are relative to this `examples/` directory (the bundle uses `logs/before-1.log`, …). |
 | [`demo/`](demo/README.md) | A standalone synthetic vulnerable checkout project with a patch, reproducer and `run-demo.sh` end-to-end script (PG-108). |
 | [`policy.yml`](policy.yml) | Default declarative triage policy: reproduced → triage; missing/not-reproduced → evidence follow-up; inconclusive → manual review. |
+| [`assist-policy.yml`](assist-policy.yml) | Example strict allowlist policy for explicitly opted-in agent-assisted completion (`--assist`); edit the exact report source and repository. |
 
 The example bundle can be checked without Docker, a repository or network:
 

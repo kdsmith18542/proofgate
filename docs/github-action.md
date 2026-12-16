@@ -28,6 +28,14 @@ again, uploads the artifact and posts the opt-in comment.
   resulting local image ID in `subject.base_image_digest`, and store bounded,
   redacted output as `logs/build.log`. Build definitions execute on the Docker
   builder, so review them and never put secrets in the build context.
+- Optional agent-assisted completion is off by default and requires explicit
+  `assist: true` plus `assist-policy` (strict source/repository allowlist),
+  `assist-endpoint`, `assist-model` and `assist-key-file`. Write the API key
+  from a repository secret to a mode-0600 file in a previous step; it is never
+  logged, bundled or passed to the sandbox. The action requires `https` (or
+  loopback `http`) endpoints with no redirects; report text/redacted output is
+  sent only to that operator-chosen endpoint, and all proposed commands run in
+  the hardened sandbox with network disabled.
 - `jq`, `gh` and `bash` are available on GitHub-hosted Ubuntu runners. The
   action builds its own `proofgate` binary from the action repository with
   Go 1.27.x.
@@ -57,6 +65,12 @@ otherwise granting access.
 | `compose-service` | `''` | Service name when `compose-file` defines multiple services. |
 | `devcontainer` | `''` | devcontainer.json file or directory (strict subset: `image`, `build {dockerfile, context, target}` or single `dockerComposeFile` + `service`). |
 | `allow-build-network` | `'false'` | Allow network access for Dockerfile `RUN` steps during an explicit build. Verification containers always run with network disabled. |
+| `assist` | `'false'` | Opt in to agent-assisted completion when the report omits its recipe. Reports with a recipe skip the model. Requires the four `assist-*` inputs below. |
+| `assist-policy` | `''` | Strict YAML allowlist policy path (see [examples/assist-policy.yml](../examples/assist-policy.yml)); source and exact repository must match. |
+| `assist-endpoint` | `''` | OpenAI-compatible chat-completions endpoint URL; HTTPS or loopback HTTP only, redirects/proxies refused. |
+| `assist-model` | `''` | Model name for the assistant endpoint. |
+| `assist-key-file` | `''` | File containing the operator-supplied model API key (create from a secret; never log it). |
+| `assist-log` | `''` | Optional standalone redacted assistant action log path; also included as `logs/assist.log` in the bundle. |
 | `config` | `''` | Optional `proofgate.yml` path. |
 | `runs` | `''` | Optional `runs_per_phase` override (1–50). |
 | `sign-key` | `''` | Optional signing private-key PEM path: Ed25519, or a hybrid Ed25519 + ML-DSA-65 key from `proofgate keygen --scheme hybrid`. The action's consistency step runs `bundle verify` without `--public-key`; to authenticate a signature, verify the artifact with the trusted public key separately (see [signatures.md](signatures.md)). |
@@ -99,8 +113,10 @@ The action separates “verification ran and produced evidence” from policy:
   a bundle, upload the artifact and succeed by default. Use the `verdict` /
   `exit-code` outputs or `fail-on-not-reproduced: true` for stricter gating.
 - Exit 3 (`needs_information`, including malformed/unsupported image build
-  definitions) and exit 1 (operational error, including pull/build failures)
-  produce no bundle;
+  definitions and assistant stop/no recipe) and exit 1 (operational error,
+  including pull/build failures and model transport failures) produce no
+  bundle; the standalone assistant `assist.log` is still written when assistant
+  completion ran;
   without policy routing the action fails so the missing evidence is visible.
   The `verdict` output is still `needs_information` for exit 3, and `policy`
   routing (when supplied and an issue number is present) applies the

@@ -110,6 +110,7 @@ type reportOptions struct {
 	summary    string
 	recipeType string
 	command    []string
+	noRecipe   bool
 }
 
 func writeTestReport(t *testing.T, dir string, opts reportOptions) string {
@@ -151,7 +152,9 @@ func writeTestReport(t *testing.T, dir string, opts reportOptions) string {
 			"report_url": "https://example.invalid/reports/pg-0001",
 		},
 		"subject": subject,
-		"recipe":  recipe,
+	}
+	if !opts.noRecipe {
+		doc["recipe"] = recipe
 	}
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
@@ -203,7 +206,7 @@ func TestVersionAndHelp(t *testing.T) {
 		}
 	}
 	code, stdout, _ = runCLI(t, Deps{}, "verify", "--help")
-	for _, want := range []string{"--report", "--repo", "--image", "--pull", "--dockerfile", "--build-context", "--compose-file", "--compose-service", "--devcontainer", "--allow-build-network", "--runs", "--config", "--sign-key"} {
+	for _, want := range []string{"--report", "--repo", "--image", "--pull", "--dockerfile", "--build-context", "--compose-file", "--compose-service", "--devcontainer", "--allow-build-network", "--assist", "--assist-policy", "--assist-endpoint", "--assist-model", "--assist-key-file", "--assist-log", "--runs", "--config", "--sign-key"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("verify --help missing %q", want)
 		}

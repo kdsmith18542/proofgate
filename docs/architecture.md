@@ -1,6 +1,6 @@
 # ProofGate architecture
 
-**Status:** early Go MVP slice (PG-101–PG-110, PG-202, PG-203) · **Updated:** 2026-12-16
+**Status:** early Go MVP slice (PG-101–PG-110, PG-202, PG-203, PG-401) · **Updated:** 2026-12-16
 
 ProofGate turns an untrusted vulnerability report into a normalized claim and
 recipe, executes the recipe in an isolated Docker container against a base
@@ -28,6 +28,7 @@ host execution of the reproducer**.
 | `internal/model` | Shared domain types that mirror evidence-bundle schema 0.1.0. |
 | `internal/imagepin` | Digest-pinned image reference validation. |
 | `internal/imagebuild` | Operator-supplied sandbox image sources: prebuilt/pull planning, Dockerfile, strict Compose service and devcontainer.json subset parsing, Docker CLI build/pull execution with bounded logs. |
+| `internal/assist` | Optional FR-09 completion: strict allowlist policy, OpenAI-compatible chat-completions client (BYO key, bounded/no redirects/no proxy), JSON action loop over the existing sandbox runner, bounded redacted action log. Imported only by the explicit CLI opt-in path. |
 | `internal/version` | Build identity for `--version` and `generator`. |
 | `schemas` | Embeds `evidence-bundle.schema.json` so validation is offline. |
 | `examples/reports` | Synthetic report fixtures for all ingestion adapters. |
@@ -36,11 +37,20 @@ host execution of the reproducer**.
 ## Verification flow
 
 ```text
-report file ─▶ ingest.ParseFile ─▶ normalized claim + subject + recipe
+report file ─▶ ingest.ParseFileWithOptions ─▶ normalized claim + subject + recipe?
                                           │
                config + CLI flags ────────┤
                                           ▼
-                            recipe.Normalize / Validate
+                  recipe missing and --assist?
+                    │ no  ─▶ recipe.Normalize / Validate
+                    │ yes ─▶ policy allowlist + BYO endpoint/key
+                    │        ─▶ DockerRunner.Check + snapshots + imagebuild.Resolve
+                    │        ─▶ assist.Complete: model JSON actions
+                    │             run ─▶ hardened DockerRunner.Run (network=none)
+                    │             recipe ─▶ validate ─┐
+                    │             stop/no recipe ─▶ needs_information (no bundle; log written)
+                    ▼                                 │
+                    recipe.Normalize / Validate ◀─────┘
                                           │
                             imagebuild.PlanSource ─▶ validated source plan
                                           │
@@ -61,9 +71,17 @@ report file ─▶ ingest.ParseFile ─▶ normalized claim + subject + recipe
                          Built.Write(outDir) ─▶ logs/, bundle.md, bundle.json
 ```
 
+The assistant branch only runs when the report omits its recipe and the
+operator supplied explicit `--assist` plus valid policy/endpoint/model/key
+arguments. Reports with an existing recipe are verified normally without any
+model call. The flow above depicts shared preparation ordering; in practice
+image planning happens before Docker/snapshot work, and assistant completion
+runs after the base snapshot and resolved image are ready.
+
 Preflight failures that mean the report cannot be verified (missing image,
 malformed/unsupported image build definition, invalid recipe, unknown commit,
-missing patch for `patch-check`) exit with code `3` (`needs_information`) and
+missing patch for `patch-check`, assistant stop or failure to produce a valid
+recipe within `max_steps`) exit with code `3` (`needs_information`) and
 do **not** write a bundle: the schema requires a complete subject/recipe, and
 inventing a run would be misleading. Missing/unreadable build files or a failed
 pull/build are operational errors (exit `1`) and also produce no bundle. Once
@@ -86,7 +104,11 @@ Report formats and examples are documented in
 
 Report parsing is strict and bounded: 4 MiB maximum, valid UTF-8, no NUL,
 duplicate JSON keys and unknown metadata fields rejected. The report's raw
-bytes are hashed into `claim.report_sha256`.
+bytes are hashed into `claim.report_sha256`. A recipe is required by default;
+`ingest.ParseFileWithOptions(..., AllowMissingRecipe: true)` is used only by
+the explicit `--assist` CLI path, and still validates claim/subject and any
+present recipe. `Report.RawText` keeps the raw bytes for that opted-in assistant
+prompt (truncated and redacted before sending).
 
 A normalized recipe has:
 
@@ -150,6 +172,48 @@ Malformed, ambiguous or unsupported build definitions wrap
 `imagebuild.ErrInvalidSource` and map to `needs_information` (exit `3`);
 missing/unreadable paths and pull/build failures are operational errors (exit
 `1`). Neither writes a bundle.
+
+## Optional agent-assisted completion (FR-09/PG-401)
+
+The core path is model-free. `proofgate verify|patch-check --assist` is an
+explicit, off-by-default path for a report that omits its recipe:
+
+- **Policy allowlist**: `--assist-policy FILE` is strict YAML (`version: 1`,
+  `enabled: true`, non-empty exact `allow_report_sources` and
+  `allow_repositories`, optional `max_steps` 1–10 default 4 and
+  `request_timeout_seconds` 1–300 default 30). Unknown fields, disabled
+  policies, empty/duplicate lists and out-of-range values fail closed. The
+  report's normalized source and exact `subject.repo` must both match before
+  Docker or model use. See [examples/assist-policy.yml](../examples/assist-policy.yml).
+- **BYO model endpoint and key**: `--assist-endpoint URL`, `--assist-model
+  NAME` and `--assist-key-file FILE` are required when completion is needed.
+  The endpoint is an OpenAI-compatible chat-completions URL; it must be
+  `https`, or `http` only for a loopback host (for local mocks/proxies).
+  Embedded credentials, fragments, redirects and environment proxies are
+  refused. The key is read from the file, sent only as an Authorization bearer
+  header, scrubbed from returned content/errors and never logged, bundled or
+  given to the sandbox. Request/response bodies, content size and timeout are
+  bounded.
+- **Sandbox-only JSON actions**: `internal/assist` sends the report metadata,
+  a bounded/redacted report excerpt and, on later turns, redacted command
+  output to the endpoint, explicitly labelled untrusted data. Each model turn
+  must return one strict JSON object: `run` (argv command), `recipe` (validated
+  by `internal/recipe`) or `stop`. Invalid JSON/actions/recipes are logged and
+  returned to the model for correction until `max_steps` is exhausted. A `run`
+  executes only through `sandbox.Runner` with the same hardened flags and
+  limits as verification, including `--network=none`; there is no host
+  execution, no host-file access and no network override for agent commands.
+- **Logging and verdict**: model request metadata, responses, actions, sandbox
+  commands/results/outputs and final status are redacted best effort and kept
+  in a bounded action log. It is written as a mode-0600 standalone file
+  (`--assist-log FILE`, or default `<--out or config.output_dir>/assist.log`)
+  including on stop/API failure, and stored as `logs/assist.log` in the bundle
+  when verification proceeds. Once a recipe is proposed it is validated and
+  run through the normal deterministic verification/patch-check pipeline; the
+  bundle records a limitation that an assistant was used. Assistant stop or
+  exhaustion without a valid recipe returns `needs_information` (exit 3) with
+  no bundle; model/transport failure returns exit 1. Reports that already have
+  a recipe skip the assistant entirely.
 
 ## Sandbox execution
 
@@ -266,10 +330,10 @@ sealed bundle that passes the embedded schema and bundle-ID verification.
   scheme. Without a key it reports signed content as **signature NOT verified**.
 
 `evidence.Build` writes one bounded log artifact per run (`logs/before-1.log`,
-`logs/after-1.log`, …) plus an optional `logs/build.log` when an explicit pull
-or build ran, redacts recognised secrets before hashing/storing, records
-`log_sha256` and a bounded `log_excerpt` for runs, and marks redacted/truncated
-artifacts. Redaction is best effort, not a guarantee — see the threat model.
+`logs/after-1.log`, …), an optional `logs/build.log` when an explicit pull or
+build ran and an optional `logs/assist.log` when explicit assistant completion
+ran, redacts recognised secrets before hashing/storing, records `log_sha256`
+and a bounded `log_excerpt` for runs, and marks redacted/truncated artifacts. Redaction is best effort, not a guarantee — see the threat model.
 `Built.Write` validates schema and ID, rejects unsafe output paths, writes logs
 and `bundle.md`, and writes `bundle.json` last as the commit point.
 
@@ -280,6 +344,8 @@ proofgate verify --report FILE [--repo DIR] [--image REF] [--pull]
                 [--dockerfile FILE] [--build-context DIR]
                 [--compose-file FILE] [--compose-service NAME]
                 [--devcontainer PATH] [--allow-build-network]
+                [--assist --assist-policy FILE --assist-endpoint URL
+                 --assist-model NAME --assist-key-file FILE [--assist-log FILE]]
                 [--runs N] [--out DIR] [--config FILE] [--sign-key FILE]
 proofgate patch-check ...          # same flags, subject.head_commit required
 proofgate bundle verify --bundle FILE [--public-key FILE]
@@ -299,7 +365,7 @@ codes above.
 | 0 | `reproduced` (or a non-verification command succeeded) |
 | 1 | usage, configuration, I/O, signing, Docker or other operational error |
 | 2 | `not_reproduced` |
-| 3 | `needs_information` — incomplete/malformed report, recipe, image/build definition or commit; no bundle |
+| 3 | `needs_information` — incomplete/malformed report, recipe, image/build definition, commit, or assistant stop/no recipe; no bundle |
 | 4 | `inconclusive` — timeout, error or conflicting vulnerable-phase runs |
 
 Default output is `<output_dir>/<bundle_id>/` (default
@@ -325,9 +391,10 @@ there is no telemetry.
 
 ## Scope of this slice and deferred work
 
-Phase 1 P0 and the policy/history/signing P1 tickets are implemented and
-tested: PG-101, PG-102, PG-103, PG-104, PG-105, PG-106, PG-107, PG-108, PG-109,
-PG-110, PG-202 and PG-203. The Docker runner and snapshot workspace are
+Phase 1 P0 and the policy/history/signing P1/post-MVP FR-09 tickets are
+implemented and tested: PG-101, PG-102, PG-103, PG-104, PG-105, PG-106, PG-107,
+PG-108, PG-109, PG-110, PG-202, PG-203 and PG-401. The Docker runner and
+snapshot workspace are
 unit-tested with an injected fake Docker CLI and live-tested by the GitHub
 Actions **Docker live checks** job on Ubuntu (Docker 29.4.2, digest-pinned
 `alpine`): isolation, network blocking, fixed environment, timeout cleanup,
@@ -346,8 +413,12 @@ described in [history.md](history.md). Sandbox image sources (FR-02: prebuilt
 digest, explicit pull, Dockerfile, strict Compose service and devcontainer.json
 subset) are described above and in [ADR 0003](decisions/0003-sandbox-image-builds-and-pull.md).
 The current Windows host cannot run Docker Desktop, so local live runs are
-unavailable. Devcontainer features/lifecycle commands/mounts, Compose runtime
-semantics and multi-file overrides, build args/secrets/SSH, implicit image
-pulls, broader redaction hardening, cosign/Sigstore, hosted services and
-optional agent completion are not in this slice. See
+unavailable. Optional agent-assisted completion runs only through explicit
+`--assist` + policy allowlist + BYO endpoint/key, with mocked-endpoint/fake-
+sandbox tests and no real external provider call in CI. Devcontainer
+features/lifecycle commands/mounts, Compose runtime semantics and multi-file
+overrides, build args/secrets/SSH, implicit image pulls, built-in assistant
+providers/model SDKs/streaming/tool APIs or network override for agent commands,
+broader redaction hardening, cosign/Sigstore, stronger isolation backends,
+hosted services and automatic recipe application are not in this slice. See
 [ROADMAP.md](../ROADMAP.md) for ticket status and acceptance criteria.

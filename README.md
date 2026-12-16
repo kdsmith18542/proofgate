@@ -12,6 +12,7 @@ ProofGate is a vendor-neutral verification gate for AI-found vulnerability repor
 - **Phase 1 P0 and selected P1 work exists.** Local git history contains PG-101 (CLI + config), PG-102 (report ingestion), PG-103 (Docker sandbox), PG-104 (recipe execution), PG-105 (verdict engine), PG-106 (evidence + Ed25519 signing), PG-107 (GitHub Action), PG-108 (demo + quickstart), PG-109 (algorithm-agile hybrid Ed25519 + ML-DSA-65 signing), PG-110 (sandbox image builds and explicit digest-pinned pull), PG-202 (policy gate + reporter follow-up) and PG-203 (SQLite history + retention).
 - **Docker boundary: implemented and live-validated in CI.** Unit tests use an injected fake Docker CLI, and the GitHub Actions **Docker live checks** job runs the real sandbox and signed CLI flow on Ubuntu with Docker 29.4.2 and an `alpine` image pinned by digest. It proves network isolation, no host-environment leakage, non-root/read-only isolation, timeout cleanup, `reproduced`/`not_reproduced`/`inconclusive` paths and signature verification. The same job runs the deliberately vulnerable demo end to end and live-tests explicit Dockerfile/Compose/devcontainer image builds (CI run [`49880338557`](https://github.com/kdsmith18542/proofgate/actions/runs/49880338557)).
 - **Sandbox image sources (FR-02): implemented.** The image can be a prebuilt digest-pinned reference (local only unless `--pull` is passed), an operator-supplied Dockerfile plus context, a selected service in a Compose YAML file, or a strict `devcontainer.json` subset. Malformed/unsupported definitions exit `3` (`needs_information`) with no bundle; pull/build failures exit `1`. The resulting local image ID (built images) or requested digest (prebuilt/pulled) is recorded as `subject.base_image_digest`. Build `RUN` steps use `--network=none` by default, no build args/secrets/SSH are passed, and bounded/redacted output is stored as `logs/build.log`. Reports never supply build paths. See [docs/architecture.md](docs/architecture.md) and [docs/threat-model.md](docs/threat-model.md).
+- **Optional agent-assisted completion (FR-09/PG-401): implemented, off by default.** `proofgate verify|patch-check --assist` can ask an operator-supplied OpenAI-compatible model endpoint (BYO key file) to propose a missing recipe after a strict YAML allowlist policy authorizes the report source and exact repository. Model output is untrusted JSON actions only; every `run` command executes through the existing hardened Docker sandbox with network disabled, and an assistant stop/no recipe yields `needs_information` with no bundle. All actions are logged (standalone mode-0600 file plus `logs/assist.log` artifact), the API key is never logged or sent to the sandbox, and the core verification path remains model-free. See [ADR 0004](docs/decisions/0004-optional-agent-assisted-completion.md), [docs/architecture.md](docs/architecture.md) and [docs/threat-model.md](docs/threat-model.md).
 - **GitHub Action: live-validated.** The root [action.yml](action.yml) builds ProofGate, verifies a report or fetched issue payload, checks bundle consistency, uploads the evidence artifact, and posts `bundle.md` only when `comment: true`. In the private test repo a manual dispatch produced an artifact with **no comment**; labeling issue #1 `proofgate:verify` ran the action again and posted the opt-in comment. See [docs/github-action.md](docs/github-action.md).
 - **Policy routing: live-validated.** [examples/policy.yml](examples/policy.yml) routes `reproduced` to `proofgate:triaged` and missing evidence to `proofgate:needs-evidence` plus a non-accusatory follow-up. In the private repo, label runs on issue #1/#2 applied the triage label and, for a no-recipe report (exit 3, no bundle), posted only the follow-up comment. Unknown verdicts/fields/actions fail closed. See [docs/policy.md](docs/policy.md).
 - **Local history: SQLite-backed.** Each completed verification records metadata (repo, commits, report fingerprint, bundle ID, verdict, patch outcome, bundle path) in `.proofgate/history.db`; report text, logs and secrets are never stored there. `proofgate history list|show|prune` supports repository/fingerprint/verdict/date queries and row-only retention. See [docs/history.md](docs/history.md).
@@ -24,15 +25,16 @@ ProofGate is a vendor-neutral verification gate for AI-found vulnerability repor
 
 | Area | Status |
 |---|---|
-| `proofgate verify`, `patch-check`, `bundle verify`, `policy validate/evaluate`, `history list/show/prune`, `keygen`, `version` | Implemented with documented exit codes; history adds a pure-Go SQLite driver. |
+| `proofgate verify`, `patch-check`, `bundle verify`, `policy validate/evaluate`, `history list/show/prune`, `keygen`, `version` | Implemented with documented exit codes; history adds a pure-Go SQLite driver; `verify`/`patch-check` accept optional image-preparation and opt-in assistant flags. |
 | Strict YAML config (`proofgate.yml`) | Implemented with safe defaults and rejection of unknown/out-of-range keys. |
 | Report ingestion | Normalized JSON, Markdown, exported GitHub issue payload, exported GitHub advisory payload. No URL fetching; 4 MiB cap; strict metadata. |
 | Recipe normalization | `shell`, `go_test`, `command` argv recipes; runs 1–50; defaults and validation. |
 | Git snapshots | `git archive` of resolved commits into safe, read-only temp snapshots; no working-tree checkout; traversal/link rejection and limits. |
 | Docker sandbox | Ephemeral container, `--network=none`, `--read-only`, non-root `65534:65534`, all caps dropped, no-new-privileges, CPU/memory/PID/tmpfs/log limits, `--pull=never`, fixed container env only, no Docker socket, timeout cleanup. Live-tested in CI. |
 | Sandbox image sources | Prebuilt digest-pinned image; explicit `--pull` for `repo@sha256:...`; operator-supplied Dockerfile/context (`--dockerfile`/`--build-context`); Compose service build or image (`--compose-file`/`--compose-service`); strict devcontainer.json subset (`--devcontainer`). Builds record the local image ID, run with `--network=none` by default, pass no build args/secrets/SSH, and write bounded/redacted `logs/build.log`. Malformed/unsupported definitions are `needs_information`; pull/build failures are operational errors. |
+| Optional agent-assisted completion | Off-by-default `--assist` for reports missing a recipe; requires strict YAML policy allowlist (`--assist-policy`), OpenAI-compatible endpoint (`--assist-endpoint`, HTTPS or loopback HTTP), model and BYO key file; no redirects/proxy/key leakage; model returns strict JSON `run`/`recipe`/`stop` actions; all sandbox commands use the hardened runner with network disabled; bounded/redacted standalone plus bundle `logs/assist.log`; deterministic verdict and assistant-used limitation; core path never calls a model. |
 | Verdict engine | Deterministic exit-code classification; `reproduced`, `not_reproduced`, `needs_information`, `inconclusive`; explicit patch-check rules; mandatory limitations. |
-| Evidence bundles | Schema validation against embedded 0.1.0, redacted bounded log artifacts (including optional `logs/build.log`), deterministic `bundle_id`, Ed25519 or hybrid Ed25519 + ML-DSA-65 signing/verification (AND composition, fail-closed scheme matching), Markdown summary, safe writes. |
+| Evidence bundles | Schema validation against embedded 0.1.0, redacted bounded log artifacts (including optional `logs/build.log` and `logs/assist.log`), deterministic `bundle_id`, Ed25519 or hybrid Ed25519 + ML-DSA-65 signing/verification (AND composition, fail-closed scheme matching), Markdown summary, safe writes. |
 | GitHub Action | Composite [action.yml](action.yml): report path or fetched issue/PR payload, digest-pinned image input, optional signing/config/runs, bundle consistency check, artifact upload, opt-in comment (off by default), optional policy routing (labels + follow-up), verdict/exit-code/policy outputs. Live-verified via manual dispatch and label triggers. |
 | Demo | Synthetic vulnerable checkout + patch + reproducer under [examples/demo](examples/demo/README.md); `run-demo.sh` builds the CLI, makes real commits, signs a verification and verifies the bundle. Runs in CI on a clean Ubuntu runner. |
 | Policy gate | Strict versioned YAML; explicit routing for all four verdicts; fail-closed validation/evaluation; labels; non-accusatory follow-up messages; CLI validate/evaluate; action label/comment routing including bundle-less `needs_information`. |
@@ -41,7 +43,9 @@ ProofGate is a vendor-neutral verification gate for AI-found vulnerability repor
 
 Intentionally not supported in the FR-02 subset: devcontainer features, lifecycle commands, mounts/runArgs/container overrides, build args, Compose runtime settings (ports/volumes/env/secrets/privileged) and multi-file Compose overrides. Implicit image pulls are still never performed.
 
-Not yet implemented: broader redaction hardening beyond the tested best-effort patterns, optional agent-assisted completion (FR-09), cosign/Sigstore signing, key rotation/revocation or HSM storage, hosted multi-tenant service or platform API, policy-driven issue state changes beyond labels/comments. Nothing in this slice generates exploits or tests live systems.
+Agent-assisted completion is deliberately narrow: no built-in provider/model/key, no streaming or arbitrary tool APIs, no host-file access, no network override for agent-run commands, and no automatic application of a recipe outside normal reviewable verification. The core verification path makes no model call.
+
+Not yet implemented: broader redaction hardening beyond the tested best-effort patterns, cosign/Sigstore signing, key rotation/revocation or HSM storage, stronger isolation backends such as gVisor/Firecracker, hosted multi-tenant service or platform API, policy-driven issue state changes beyond labels/comments. Nothing in this slice generates exploits or tests live systems.
 
 ## Quickstart
 
@@ -67,6 +71,8 @@ proofgate verify --report FILE [--repo DIR] [--image REF] [--pull]
                 [--dockerfile FILE] [--build-context DIR]
                 [--compose-file FILE] [--compose-service NAME]
                 [--devcontainer PATH] [--allow-build-network]
+                [--assist --assist-policy FILE --assist-endpoint URL
+                 --assist-model NAME --assist-key-file FILE [--assist-log FILE]]
                 [--runs N] [--out DIR] [--config FILE] [--sign-key FILE]
 proofgate patch-check ...          # same flags; subject.head_commit required
 proofgate bundle verify --bundle FILE [--public-key FILE]
@@ -81,7 +87,7 @@ proofgate version
 | 0 | `reproduced` (or a non-verification command succeeded) |
 | 1 | usage, configuration, I/O, signing, Docker or other operational error |
 | 2 | `not_reproduced` |
-| 3 | `needs_information` — incomplete/malformed report, recipe, image/build definition or commit; no bundle written |
+| 3 | `needs_information` — incomplete/malformed report, recipe, image/build definition, commit, or assistant stop/no recipe; no bundle written |
 | 4 | `inconclusive` — timeout, error or conflicting vulnerable-phase runs |
 
 `patch-check` follows the verdict exit code; a failed patch check is recorded in `bundle.json` (`patch_check.passed: false`) and the Markdown summary. `verify` with a bad signature key or an unreachable Docker daemon exits `1`.
@@ -92,19 +98,20 @@ proofgate version
 - **No network by default:** verification containers run with `--network=none`; images are never pulled automatically (only an explicit `--pull` of a digest-pinned reference uses the registry); Dockerfile `RUN` steps use `--network=none` unless `--allow-build-network` is explicitly passed; there is no telemetry or external API call.
 - **Build definitions are operator input:** Dockerfile, build-context, Compose and devcontainer paths come only from CLI flags/config—never from untrusted report content. Build `RUN` steps execute on the Docker builder, not inside the hardened verification container; review build definitions and build contexts before use.
 - **No host secrets:** only fixed container environment variables are set; no host env pass-through, Docker socket, or credential mounts.
+- **Optional assistant is opt-in and BYO-key:** only the explicit `--assist` flag plus a strict source/repository allowlist policy enables it. The API key comes from an operator file, is never logged/bundled/passed to the sandbox, and is sent only to the operator-supplied HTTPS (or loopback) endpoint with redirects and environment proxies disabled. Report text and redacted sandbox output are sent to that endpoint only when opted in; every proposed command still runs only inside the network-disabled Docker sandbox and all actions are logged.
 - **`not_reproduced` is not “false”:** the verdict and every bundle state the scope and limitations. ProofGate does not auto-close reports or accuse reporters.
 - **Exit codes are the signal in this slice:** the recipe's expected before/after exit codes define the claimed vulnerable signal. The tool does not scrape output for exploit proof. A patch is marked passed only when all before runs show the signal and all after runs are clean.
 - **Signing is optional:** unsigned bundles are valid but have no authenticity. A `bundle_id` is a content identifier, not a signature. Verify signed bundles with a trusted public key whose scheme matches the bundle (`ed25519` or hybrid `ed25519+ml-dsa-65`; both hybrid components are required). Redaction is best effort; never give live secrets to untrusted code, and treat bundles/logs as sensitive.
-- **Preflight incomplete input does not produce a bundle:** the schema requires a complete subject and recipe, and inventing a run would be misleading. Once runs are attempted, every verdict (including `inconclusive`) is bundled.
+- **Preflight incomplete input does not produce a bundle:** the schema requires a complete subject and recipe, and inventing a run would be misleading. A missing recipe is rejected unless explicit `--assist` is used and the operator's allowlist policy, endpoint and key are supplied; if the assistant stops or fails to produce a valid recipe, the result is `needs_information` with no bundle (the action log is still written). Once runs are attempted, every verdict (including `inconclusive`) is bundled.
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
 | [`cmd/proofgate`](cmd/proofgate/main.go) | CLI entry point. |
-| [`internal/`](internal/) | Go packages for config, ingest, recipe, workspace, sandbox, verifier, evidence, policy, history, image pinning, model, version and CLI. Architecture: [docs/architecture.md](docs/architecture.md). |
+| [`internal/`](internal/) | Go packages for config, ingest, recipe, workspace, sandbox, verifier, evidence, policy, history, image pinning, image build, optional assistant, model, version and CLI. Architecture: [docs/architecture.md](docs/architecture.md). |
 | [`schemas/`](schemas/evidence-bundle.schema.json) | Evidence-bundle JSON Schema `0.1.0` and its embedded Go package. |
-| [`examples/`](examples/README.md) | Synthetic report fixtures, sealed example bundle, Markdown and logs. |
+| [`examples/`](examples/README.md) | Synthetic report fixtures, sealed example bundle, Markdown and logs, plus `policy.yml` and `assist-policy.yml` examples. |
 | [`examples/demo/`](examples/demo/README.md) | Deliberately vulnerable synthetic checkout project and automated quickstart demo. |
 | [`action.yml`](action.yml) | Composite GitHub Action (PG-107); usage in [docs/github-action.md](docs/github-action.md). |
 | [`docs/`](docs/) | Architecture, threat model, quickstart, signatures and key formats, GitHub Action, policy, history and decision records. |
@@ -121,7 +128,7 @@ proofgate version
 3. [docs/github-action.md](docs/github-action.md) — label/manual-dispatch action usage, inputs, outputs and live evidence.
 4. [docs/policy.md](docs/policy.md) — routing model, fail-closed YAML, follow-up wording and live evidence.
 5. [docs/history.md](docs/history.md) — SQLite history queries, privacy, retention and filters.
-6. [docs/architecture.md](docs/architecture.md) — components, verdict rules, bundle identity and signing.
+6. [docs/architecture.md](docs/architecture.md) — components, verdict rules, bundle identity, signing, image sources and optional assistant.
 7. [docs/threat-model.md](docs/threat-model.md) — trust boundaries, controls and residual risk.
 8. [SPEC.md](SPEC.md) — product scope and requirements.
 9. [ROADMAP.md](ROADMAP.md) — validation plan, tickets and what remains.

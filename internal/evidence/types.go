@@ -63,11 +63,16 @@ type BuildLogInput struct {
 	Data        []byte
 	Truncated   bool
 	Description string
+	// Redacted declares that the caller already redacted Data before passing
+	// it (for example the assistant log, which is redacted as it is built).
+	// Build still applies its own redaction rules and marks the artifact
+	// Redacted when either pass changed bytes or Redacted is true.
+	Redacted bool
 }
 
 // BuildInput is everything needed to build an unsigned, unsealed evidence
-// bundle. Fields map one-to-one onto the 0.1.0 bundle schema, except BuildLog
-// which becomes an artifact file.
+// bundle. Fields map one-to-one onto the 0.1.0 bundle schema, except the
+// optional BuildLog and AssistLog values, which become log artifacts.
 //
 // CreatedAt defaults to the current UTC time when zero. LogExcerptBytes
 // defaults to [DefaultLogExcerptBytes] when zero and must not be negative.
@@ -86,6 +91,9 @@ type BuildInput struct {
 	CreatedAt       time.Time
 	LogExcerptBytes int
 	BuildLog        *BuildLogInput
+	// AssistLog is optional output from an explicitly enabled assistant
+	// exploration session. When supplied it is stored as "logs/assist.log".
+	AssistLog *BuildLogInput
 }
 
 // Built is the result of [Build]: the unsealed bundle and the log files that
