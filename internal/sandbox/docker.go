@@ -365,6 +365,7 @@ func buildRunArgs(spec Spec, containerName string) []string {
 		"run",
 		"--rm",
 		"--name", containerName,
+		"--label=proofgate.managed=true",
 		"--pull=never",
 		"--network=none",
 		"--read-only",

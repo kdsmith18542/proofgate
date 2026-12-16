@@ -11,6 +11,7 @@ jobs:
   test:
     name: Go checks
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -31,3 +32,23 @@ jobs:
           fi
       - name: CLI help smoke test
         run: go run ./cmd/proofgate verify --help >/dev/null
+
+  docker-live:
+    name: Docker live checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Pull test image and pin its digest
+        run: |
+          docker pull alpine:3.20
+          image="$(docker image inspect --format '{{index .RepoDigests 0}}' alpine:3.20)"
+          test -n "$image"
+          echo "image=$image"
+          echo "PROOFGATE_LIVE_IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Run live Docker sandbox and CLI tests
+        run: go test -p 1 -v ./internal/sandbox ./internal/cli -run 'TestLive' -timeout 8m

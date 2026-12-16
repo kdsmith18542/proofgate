@@ -149,6 +149,7 @@ func TestBuildRunArgsEnforcesHardening(t *testing.T) {
 	for _, want := range []string{
 		"--rm",
 		"--name", "proofgate-test-container",
+		"--label=proofgate.managed=true",
 		"--pull=never",
 		"--network=none",
 		"--read-only",
