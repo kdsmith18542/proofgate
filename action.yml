@@ -30,10 +30,56 @@ inputs:
   image:
     description: >-
       Digest-pinned container image override (repo@sha256:... or local
-      sha256:...). The image must already exist locally; this action never
-      pulls. Pull explicitly in a previous step if needed.
+      sha256:...). The image must already exist locally unless pull is true or
+      a build source (dockerfile, compose-file or devcontainer) is supplied.
     required: false
     default: ''
+  pull:
+    description: >-
+      Explicitly pull the digest-pinned image before running. Off by default.
+      Requires a repository@sha256:... reference; the pull output is recorded
+      as a bounded, redacted build log artifact.
+    required: false
+    default: 'false'
+  dockerfile:
+    description: >-
+      Build the sandbox image from this Dockerfile path (operator-supplied;
+      never read from the report). The resulting local image ID is recorded in
+      the bundle.
+    required: false
+    default: ''
+  build-context:
+    description: >-
+      Build context directory for dockerfile. Defaults to the directory
+      containing the Dockerfile.
+    required: false
+    default: ''
+  compose-file:
+    description: >-
+      Compose YAML file whose selected service's build or digest-pinned image
+      defines the sandbox image. Runtime Compose settings are ignored and the
+      build mapping is restricted to context, dockerfile and target.
+    required: false
+    default: ''
+  compose-service:
+    description: >-
+      Service name for compose-file when the file defines multiple services.
+    required: false
+    default: ''
+  devcontainer:
+    description: >-
+      devcontainer.json file (or directory containing it) defining the sandbox
+      image/build. Supports image, build {dockerfile, context, target} or a
+      single dockerComposeFile + service; other fields fail closed.
+    required: false
+    default: ''
+  allow-build-network:
+    description: >-
+      Allow network access for Dockerfile RUN steps during an explicit build.
+      Off by default (build network disabled with --network=none). Verification
+      containers always run with network disabled.
+    required: false
+    default: 'false'
   config:
     description: Optional path to a proofgate.yml configuration file.
     required: false
@@ -43,7 +89,9 @@ inputs:
     required: false
     default: ''
   sign-key:
-    description: Optional path to a signing private key PEM: Ed25519 (PKCS#8) or a hybrid Ed25519 + ML-DSA-65 key from "proofgate keygen --scheme hybrid".
+    description: >-
+      Optional path to a signing private key PEM (Ed25519 PKCS#8, or a hybrid
+      Ed25519 + ML-DSA-65 key from "proofgate keygen --scheme hybrid").
     required: false
     default: ''
   issue-number:
@@ -135,6 +183,13 @@ runs:
         INPUT_EVENT_ISSUE: ${{ inputs.event-issue }}
         INPUT_REPO: ${{ inputs.repo }}
         INPUT_IMAGE: ${{ inputs.image }}
+        INPUT_PULL: ${{ inputs.pull }}
+        INPUT_DOCKERFILE: ${{ inputs.dockerfile }}
+        INPUT_BUILD_CONTEXT: ${{ inputs.build-context }}
+        INPUT_COMPOSE_FILE: ${{ inputs.compose-file }}
+        INPUT_COMPOSE_SERVICE: ${{ inputs.compose-service }}
+        INPUT_DEVCONTAINER: ${{ inputs.devcontainer }}
+        INPUT_ALLOW_BUILD_NETWORK: ${{ inputs.allow-build-network }}
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_RUNS: ${{ inputs.runs }}
         INPUT_SIGN_KEY: ${{ inputs.sign-key }}
@@ -166,6 +221,13 @@ runs:
 
         args=(verify --report "${report_path}" --repo "${INPUT_REPO}" --out "${INPUT_OUTPUT_DIR}")
         if [ -n "${INPUT_IMAGE}" ]; then args+=(--image "${INPUT_IMAGE}"); fi
+        if [ "${INPUT_PULL}" = "true" ]; then args+=(--pull); fi
+        if [ -n "${INPUT_DOCKERFILE}" ]; then args+=(--dockerfile "${INPUT_DOCKERFILE}"); fi
+        if [ -n "${INPUT_BUILD_CONTEXT}" ]; then args+=(--build-context "${INPUT_BUILD_CONTEXT}"); fi
+        if [ -n "${INPUT_COMPOSE_FILE}" ]; then args+=(--compose-file "${INPUT_COMPOSE_FILE}"); fi
+        if [ -n "${INPUT_COMPOSE_SERVICE}" ]; then args+=(--compose-service "${INPUT_COMPOSE_SERVICE}"); fi
+        if [ -n "${INPUT_DEVCONTAINER}" ]; then args+=(--devcontainer "${INPUT_DEVCONTAINER}"); fi
+        if [ "${INPUT_ALLOW_BUILD_NETWORK}" = "true" ]; then args+=(--allow-build-network); fi
         if [ -n "${INPUT_CONFIG}" ]; then args+=(--config "${INPUT_CONFIG}"); fi
         if [ -n "${INPUT_RUNS}" ]; then args+=(--runs "${INPUT_RUNS}"); fi
         if [ -n "${INPUT_SIGN_KEY}" ]; then args+=(--sign-key "${INPUT_SIGN_KEY}"); fi

@@ -28,35 +28,37 @@ const (
 // Config is the operator-controlled runtime configuration. It never carries
 // secrets, host environment variables or container command arguments.
 type Config struct {
-	Version         int    `yaml:"version"`
-	RunsPerPhase    int    `yaml:"runs_per_phase"`
-	TimeoutSeconds  int    `yaml:"timeout_seconds"`
-	MemoryMB        int    `yaml:"memory_mb"`
-	CPUMillis       int    `yaml:"cpu_millis"`
-	PidsLimit       int    `yaml:"pids_limit"`
-	TmpfsMB         int    `yaml:"tmpfs_mb"`
-	LogLimitBytes   int    `yaml:"log_limit_bytes"`
-	LogExcerptBytes int    `yaml:"log_excerpt_bytes"`
-	OutputDir       string `yaml:"output_dir"`
-	HistoryPath     string `yaml:"history_path"`
-	RetentionDays   int    `yaml:"retention_days"`
+	Version             int    `yaml:"version"`
+	RunsPerPhase        int    `yaml:"runs_per_phase"`
+	TimeoutSeconds      int    `yaml:"timeout_seconds"`
+	MemoryMB            int    `yaml:"memory_mb"`
+	CPUMillis           int    `yaml:"cpu_millis"`
+	PidsLimit           int    `yaml:"pids_limit"`
+	TmpfsMB             int    `yaml:"tmpfs_mb"`
+	LogLimitBytes       int    `yaml:"log_limit_bytes"`
+	LogExcerptBytes     int    `yaml:"log_excerpt_bytes"`
+	BuildTimeoutSeconds int    `yaml:"build_timeout_seconds"`
+	OutputDir           string `yaml:"output_dir"`
+	HistoryPath         string `yaml:"history_path"`
+	RetentionDays       int    `yaml:"retention_days"`
 }
 
 // Default returns the safe baseline configuration.
 func Default() Config {
 	return Config{
-		Version:         1,
-		RunsPerPhase:    3,
-		TimeoutSeconds:  120,
-		MemoryMB:        512,
-		CPUMillis:       1000,
-		PidsLimit:       128,
-		TmpfsMB:         64,
-		LogLimitBytes:   1 << 20,
-		LogExcerptBytes: 4096,
-		OutputDir:       filepath.Join(".proofgate", "runs"),
-		HistoryPath:     filepath.Join(".proofgate", "history.db"),
-		RetentionDays:   90,
+		Version:             1,
+		RunsPerPhase:        3,
+		TimeoutSeconds:      120,
+		MemoryMB:            512,
+		CPUMillis:           1000,
+		PidsLimit:           128,
+		TmpfsMB:             64,
+		LogLimitBytes:       1 << 20,
+		LogExcerptBytes:     4096,
+		BuildTimeoutSeconds: 600,
+		OutputDir:           filepath.Join(".proofgate", "runs"),
+		HistoryPath:         filepath.Join(".proofgate", "history.db"),
+		RetentionDays:       90,
 	}
 }
 
@@ -149,6 +151,8 @@ func (c Config) Validate() error {
 		return fmt.Errorf("config: log_limit_bytes must be between 1 and 67108864, got %d", c.LogLimitBytes)
 	case c.LogExcerptBytes < 1 || c.LogExcerptBytes > c.LogLimitBytes:
 		return fmt.Errorf("config: log_excerpt_bytes must be between 1 and log_limit_bytes (%d), got %d", c.LogLimitBytes, c.LogExcerptBytes)
+	case c.BuildTimeoutSeconds < 1 || c.BuildTimeoutSeconds > 86400:
+		return fmt.Errorf("config: build_timeout_seconds must be between 1 and 86400, got %d", c.BuildTimeoutSeconds)
 	case c.OutputDir == "":
 		return errors.New("config: output_dir must not be empty")
 	case strings.ContainsAny(c.HistoryPath, "\x00\r\n"):

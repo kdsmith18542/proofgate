@@ -9,8 +9,9 @@ ProofGate is a vendor-neutral verification gate for AI-found vulnerability repor
 ## Current state
 
 - **Validation: not complete.** The owner explicitly directed development to start on 2026-12-15, overriding the Phase 0 gate without marking it passed. Interviews, labelled reports, pilot commitments and paid-buyer signals remain open. See [ADR 0001](docs/decisions/0001-owner-override-phase-0.md). The validation gate and kill criteria still apply.
-- **Phase 1 P0 and selected P1 work exists.** Local git history contains PG-101 (CLI + config), PG-102 (report ingestion), PG-103 (Docker sandbox), PG-104 (recipe execution), PG-105 (verdict engine), PG-106 (evidence + Ed25519 signing), PG-107 (GitHub Action), PG-108 (demo + quickstart), PG-109 (algorithm-agile hybrid Ed25519 + ML-DSA-65 signing), PG-202 (policy gate + reporter follow-up) and PG-203 (SQLite history + retention).
-- **Docker boundary: implemented and live-validated in CI.** Unit tests use an injected fake Docker CLI, and the GitHub Actions **Docker live checks** job runs the real sandbox and signed CLI flow on Ubuntu with Docker 29.4.2 and an `alpine` image pinned by digest. It proves network isolation, no host-environment leakage, non-root/read-only isolation, timeout cleanup, `reproduced`/`not_reproduced`/`inconclusive` paths and signature verification. The same job runs the deliberately vulnerable demo end to end.
+- **Phase 1 P0 and selected P1 work exists.** Local git history contains PG-101 (CLI + config), PG-102 (report ingestion), PG-103 (Docker sandbox), PG-104 (recipe execution), PG-105 (verdict engine), PG-106 (evidence + Ed25519 signing), PG-107 (GitHub Action), PG-108 (demo + quickstart), PG-109 (algorithm-agile hybrid Ed25519 + ML-DSA-65 signing), PG-110 (sandbox image builds and explicit digest-pinned pull), PG-202 (policy gate + reporter follow-up) and PG-203 (SQLite history + retention).
+- **Docker boundary: implemented and live-validated in CI.** Unit tests use an injected fake Docker CLI, and the GitHub Actions **Docker live checks** job runs the real sandbox and signed CLI flow on Ubuntu with Docker 29.4.2 and an `alpine` image pinned by digest. It proves network isolation, no host-environment leakage, non-root/read-only isolation, timeout cleanup, `reproduced`/`not_reproduced`/`inconclusive` paths and signature verification. The same job runs the deliberately vulnerable demo end to end and exercises explicit Dockerfile/Compose/devcontainer image builds.
+- **Sandbox image sources (FR-02): implemented.** The image can be a prebuilt digest-pinned reference (local only unless `--pull` is passed), an operator-supplied Dockerfile plus context, a selected service in a Compose YAML file, or a strict `devcontainer.json` subset. Malformed/unsupported definitions exit `3` (`needs_information`) with no bundle; pull/build failures exit `1`. The resulting local image ID (built images) or requested digest (prebuilt/pulled) is recorded as `subject.base_image_digest`. Build `RUN` steps use `--network=none` by default, no build args/secrets/SSH are passed, and bounded/redacted output is stored as `logs/build.log`. Reports never supply build paths. See [docs/architecture.md](docs/architecture.md) and [docs/threat-model.md](docs/threat-model.md).
 - **GitHub Action: live-validated.** The root [action.yml](action.yml) builds ProofGate, verifies a report or fetched issue payload, checks bundle consistency, uploads the evidence artifact, and posts `bundle.md` only when `comment: true`. In the private test repo a manual dispatch produced an artifact with **no comment**; labeling issue #1 `proofgate:verify` ran the action again and posted the opt-in comment. See [docs/github-action.md](docs/github-action.md).
 - **Policy routing: live-validated.** [examples/policy.yml](examples/policy.yml) routes `reproduced` to `proofgate:triaged` and missing evidence to `proofgate:needs-evidence` plus a non-accusatory follow-up. In the private repo, label runs on issue #1/#2 applied the triage label and, for a no-recipe report (exit 3, no bundle), posted only the follow-up comment. Unknown verdicts/fields/actions fail closed. See [docs/policy.md](docs/policy.md).
 - **Local history: SQLite-backed.** Each completed verification records metadata (repo, commits, report fingerprint, bundle ID, verdict, patch outcome, bundle path) in `.proofgate/history.db`; report text, logs and secrets are never stored there. `proofgate history list|show|prune` supports repository/fingerprint/verdict/date queries and row-only retention. See [docs/history.md](docs/history.md).
@@ -29,19 +30,22 @@ ProofGate is a vendor-neutral verification gate for AI-found vulnerability repor
 | Recipe normalization | `shell`, `go_test`, `command` argv recipes; runs 1–50; defaults and validation. |
 | Git snapshots | `git archive` of resolved commits into safe, read-only temp snapshots; no working-tree checkout; traversal/link rejection and limits. |
 | Docker sandbox | Ephemeral container, `--network=none`, `--read-only`, non-root `65534:65534`, all caps dropped, no-new-privileges, CPU/memory/PID/tmpfs/log limits, `--pull=never`, fixed container env only, no Docker socket, timeout cleanup. Live-tested in CI. |
+| Sandbox image sources | Prebuilt digest-pinned image; explicit `--pull` for `repo@sha256:...`; operator-supplied Dockerfile/context (`--dockerfile`/`--build-context`); Compose service build or image (`--compose-file`/`--compose-service`); strict devcontainer.json subset (`--devcontainer`). Builds record the local image ID, run with `--network=none` by default, pass no build args/secrets/SSH, and write bounded/redacted `logs/build.log`. Malformed/unsupported definitions are `needs_information`; pull/build failures are operational errors. |
 | Verdict engine | Deterministic exit-code classification; `reproduced`, `not_reproduced`, `needs_information`, `inconclusive`; explicit patch-check rules; mandatory limitations. |
-| Evidence bundles | Schema validation against embedded 0.1.0, redacted bounded log artifacts, deterministic `bundle_id`, Ed25519 or hybrid Ed25519 + ML-DSA-65 signing/verification (AND composition, fail-closed scheme matching), Markdown summary, safe writes. |
+| Evidence bundles | Schema validation against embedded 0.1.0, redacted bounded log artifacts (including optional `logs/build.log`), deterministic `bundle_id`, Ed25519 or hybrid Ed25519 + ML-DSA-65 signing/verification (AND composition, fail-closed scheme matching), Markdown summary, safe writes. |
 | GitHub Action | Composite [action.yml](action.yml): report path or fetched issue/PR payload, digest-pinned image input, optional signing/config/runs, bundle consistency check, artifact upload, opt-in comment (off by default), optional policy routing (labels + follow-up), verdict/exit-code/policy outputs. Live-verified via manual dispatch and label triggers. |
 | Demo | Synthetic vulnerable checkout + patch + reproducer under [examples/demo](examples/demo/README.md); `run-demo.sh` builds the CLI, makes real commits, signs a verification and verifies the bundle. Runs in CI on a clean Ubuntu runner. |
 | Policy gate | Strict versioned YAML; explicit routing for all four verdicts; fail-closed validation/evaluation; labels; non-accusatory follow-up messages; CLI validate/evaluate; action label/comment routing including bundle-less `needs_information`. |
 | Local history | SQLite (`modernc.org/sqlite`, no cgo) metadata store; repo/report-fingerprint/verdict/date/limit filters; show; row-only prune; configurable `history_path`/`retention_days`; `--no-history`; failures warn without losing the bundle. |
 | Tests | Unit/CLI integration tests with an injected fake runner, opt-in live Docker tests, policy/history tests, Ed25519 and hybrid sign/verify/tamper/cross-scheme tests, shipped-example verification, live GitHub Action/policy demos and GitHub Actions `Go checks` + `Docker live checks`. Race/vet/gofmt checks pass locally (see below). |
 
-Not yet implemented: Dockerfile/Compose builds and image pulling (FR-02), broader redaction hardening beyond the tested best-effort patterns, optional agent-assisted completion (FR-09), cosign/Sigstore signing, key rotation/revocation or HSM storage, hosted multi-tenant service or platform API, policy-driven issue state changes beyond labels/comments. Nothing in this slice generates exploits or tests live systems.
+Intentionally not supported in the FR-02 subset: devcontainer features, lifecycle commands, mounts/runArgs/container overrides, build args, Compose runtime settings (ports/volumes/env/secrets/privileged) and multi-file Compose overrides. Implicit image pulls are still never performed.
+
+Not yet implemented: broader redaction hardening beyond the tested best-effort patterns, optional agent-assisted completion (FR-09), cosign/Sigstore signing, key rotation/revocation or HSM storage, hosted multi-tenant service or platform API, policy-driven issue state changes beyond labels/comments. Nothing in this slice generates exploits or tests live systems.
 
 ## Quickstart
 
-Prerequisites: Go 1.27.5 or newer, git, a running Docker daemon and the `docker` CLI. The image must already exist locally; ProofGate never pulls.
+Prerequisites: Go 1.27.5 or newer, git, a running Docker daemon and the `docker` CLI. A prebuilt image must already exist locally unless `--pull` is passed; ProofGate never pulls implicitly and can build from an operator-supplied Dockerfile, Compose service or strict devcontainer.json subset with build network disabled by default.
 
 ```sh
 go build -o bin/proofgate ./cmd/proofgate
@@ -59,8 +63,11 @@ The [quickstart guide](docs/quickstart.md) starts with `./examples/demo/run-demo
 ## Commands and exit codes
 
 ```text
-proofgate verify --report FILE [--repo DIR] [--image REF] [--runs N]
-                [--out DIR] [--config FILE] [--sign-key FILE]
+proofgate verify --report FILE [--repo DIR] [--image REF] [--pull]
+                [--dockerfile FILE] [--build-context DIR]
+                [--compose-file FILE] [--compose-service NAME]
+                [--devcontainer PATH] [--allow-build-network]
+                [--runs N] [--out DIR] [--config FILE] [--sign-key FILE]
 proofgate patch-check ...          # same flags; subject.head_commit required
 proofgate bundle verify --bundle FILE [--public-key FILE]
 proofgate policy validate|evaluate ...
@@ -74,7 +81,7 @@ proofgate version
 | 0 | `reproduced` (or a non-verification command succeeded) |
 | 1 | usage, configuration, I/O, signing, Docker or other operational error |
 | 2 | `not_reproduced` |
-| 3 | `needs_information` — incomplete/malformed report, recipe, image or commit; no bundle written |
+| 3 | `needs_information` — incomplete/malformed report, recipe, image/build definition or commit; no bundle written |
 | 4 | `inconclusive` — timeout, error or conflicting vulnerable-phase runs |
 
 `patch-check` follows the verdict exit code; a failed patch check is recorded in `bundle.json` (`patch_check.passed: false`) and the Markdown summary. `verify` with a bad signature key or an unreachable Docker daemon exits `1`.
@@ -82,7 +89,8 @@ proofgate version
 ## Security and honest verdicts
 
 - **No host execution:** report-controlled commands run only through the Docker runner. There is no host-shell fallback. Docker is not a hard security boundary against a targeted kernel/container escape; see the [threat model](docs/threat-model.md).
-- **No network by default:** container network is disabled, images are never pulled automatically, and there is no telemetry or external API call.
+- **No network by default:** verification containers run with `--network=none`; images are never pulled automatically (only an explicit `--pull` of a digest-pinned reference uses the registry); Dockerfile `RUN` steps use `--network=none` unless `--allow-build-network` is explicitly passed; there is no telemetry or external API call.
+- **Build definitions are operator input:** Dockerfile, build-context, Compose and devcontainer paths come only from CLI flags/config—never from untrusted report content. Build `RUN` steps execute on the Docker builder, not inside the hardened verification container; review build definitions and build contexts before use.
 - **No host secrets:** only fixed container environment variables are set; no host env pass-through, Docker socket, or credential mounts.
 - **`not_reproduced` is not “false”:** the verdict and every bundle state the scope and limitations. ProofGate does not auto-close reports or accuse reporters.
 - **Exit codes are the signal in this slice:** the recipe's expected before/after exit codes define the claimed vulnerable signal. The tool does not scrape output for exploit proof. A patch is marked passed only when all before runs show the signal and all after runs are clean.

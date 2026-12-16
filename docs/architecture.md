@@ -1,6 +1,6 @@
 # ProofGate architecture
 
-**Status:** early Go MVP slice (PG-101–PG-109, PG-202, PG-203) · **Updated:** 2026-12-16
+**Status:** early Go MVP slice (PG-101–PG-110, PG-202, PG-203) · **Updated:** 2026-12-16
 
 ProofGate turns an untrusted vulnerability report into a normalized claim and
 recipe, executes the recipe in an isolated Docker container against a base
@@ -27,6 +27,7 @@ host execution of the reproducer**.
 | `internal/history` | Local SQLite verification metadata store, filtered queries and row-only retention. |
 | `internal/model` | Shared domain types that mirror evidence-bundle schema 0.1.0. |
 | `internal/imagepin` | Digest-pinned image reference validation. |
+| `internal/imagebuild` | Operator-supplied sandbox image sources: prebuilt/pull planning, Dockerfile, strict Compose service and devcontainer.json subset parsing, Docker CLI build/pull execution with bounded logs. |
 | `internal/version` | Build identity for `--version` and `generator`. |
 | `schemas` | Embeds `evidence-bundle.schema.json` so validation is offline. |
 | `examples/reports` | Synthetic report fixtures for all ingestion adapters. |
@@ -41,10 +42,14 @@ report file ─▶ ingest.ParseFile ─▶ normalized claim + subject + recipe
                                           ▼
                             recipe.Normalize / Validate
                                           │
-                            DockerRunner.Check (daemon + image digest)
+                            imagebuild.PlanSource ─▶ validated source plan
+                                          │
+                            DockerRunner.Check (daemon reachable)
                                           │
               workspace.Prepare(base_commit) ── git archive ─▶ read-only snapshot
               workspace.Prepare(head_commit) ── git archive ─▶ read-only snapshot (if patched)
+                                          │
+                            imagebuild.Resolve ─▶ local digest/ID (explicit pull/build if requested)
                                           │
                   before phase: runs_per_phase × DockerRunner.Run
                   after phase:  runs_per_phase × DockerRunner.Run (if patch present)
@@ -57,10 +62,12 @@ report file ─▶ ingest.ParseFile ─▶ normalized claim + subject + recipe
 ```
 
 Preflight failures that mean the report cannot be verified (missing image,
-invalid recipe, unknown commit, missing patch for `patch-check`) exit with code
-3 (`needs_information`) and do **not** write a bundle: the schema requires a
-complete subject/recipe, and inventing a run would be misleading. Once runs
-have been attempted, a bundle is written for every verdict, including
+malformed/unsupported image build definition, invalid recipe, unknown commit,
+missing patch for `patch-check`) exit with code `3` (`needs_information`) and
+do **not** write a bundle: the schema requires a complete subject/recipe, and
+inventing a run would be misleading. Missing/unreadable build files or a failed
+pull/build are operational errors (exit `1`) and also produce no bundle. Once
+runs have been attempted, a bundle is written for every verdict, including
 `inconclusive`. Runner failures during a run are recorded as `error` runs; they
 are never silently skipped.
 
@@ -96,6 +103,54 @@ A normalized recipe has:
   (default 0): must differ; each 0–255. For this slice the expected exit code
   **is** the claimed vulnerable signal.
 
+## Sandbox image preparation (FR-02)
+
+Image sources are operator-supplied; report files cannot name host build paths
+or trigger builds. `internal/imagebuild.PlanSource` validates the source
+without invoking Docker and returns a plan:
+
+- **Prebuilt**: `subject.base_image` or `--image` must be digest-pinned
+  (`repo@sha256:<64 hex>` or a local `sha256:<64 hex>` image ID). No pull is
+  attempted unless `--pull` is passed explicitly.
+- **Explicit pull**: `--pull` requires `repo@sha256:<64 hex>` and runs
+  `docker pull <pinned>`. The pull output is bounded and stored as a redacted
+  `logs/build.log` artifact; the requested digest is recorded.
+- **Dockerfile**: `--dockerfile FILE` with optional `--build-context DIR`
+  (default: the Dockerfile's directory).
+- **Compose**: `--compose-file FILE` plus optional `--compose-service NAME`
+  (required when the file defines multiple services). Only the selected
+  service's `image` (must be digest-pinned) or `build` mapping is used. Runtime
+  Compose settings such as volumes, ports, environment, privileged mode and
+  secrets are ignored because ProofGate runs its own hardened container. Inside
+  `build`, only `context`, `dockerfile` and `target` are accepted; `args`,
+  `secrets`, `ssh`, `network`, `privileged`, `cache_from`, `additional_contexts`
+  and other keys fail closed.
+- **Devcontainer**: `--devcontainer PATH` accepts a `devcontainer.json` file or
+  a directory containing `devcontainer.json` or
+  `.devcontainer/devcontainer.json`. JSONC comments and trailing commas are
+  accepted. The supported strict subset is `name`, `image` (digest-pinned),
+  `build {dockerfile, context, target}` or a single `dockerComposeFile` string
+  plus `service`. Other fields (features, mounts, runArgs, lifecycle commands,
+  build args/cacheFrom, environment/user overrides) fail closed.
+
+Built images run through `docker build` as argv with `--file`, `--iidfile`,
+`--pull=false`, `--label=proofgate.managed=true`, `--network=none` unless
+`--allow-build-network` is explicitly supplied, optional `--target`, and the
+absolute build context. No `--build-arg`, `--secret`, `--ssh` or entitlement
+flags are passed. The local image ID from the `--iidfile` is validated as
+`sha256:<64 hex>` and used for verification; `subject.base_image_digest`
+records that ID (or the pinned digest for prebuilt/pulled images). Build/pull
+output is capped by `log_limit_bytes`, redacted, truncated with the standard
+marker if needed, and stored as `logs/build.log`. Builds have a separate
+`build_timeout_seconds` limit (default 600). This runs `RUN` instructions on
+the Docker builder: treat the build definition and context as trusted operator
+input; see [threat-model.md](threat-model.md).
+
+Malformed, ambiguous or unsupported build definitions wrap
+`imagebuild.ErrInvalidSource` and map to `needs_information` (exit `3`);
+missing/unreadable paths and pull/build failures are operational errors (exit
+`1`). Neither writes a bundle.
+
 ## Sandbox execution
 
 `internal/sandbox` runs the operator's Docker CLI directly as argv; it does not
@@ -103,7 +158,8 @@ use a host shell or the Docker Go SDK, and it has no host-execution fallback.
 
 For every run the container gets:
 
-- a digest-pinned image reference, `--pull=never` (no implicit pull);
+- a digest-pinned image reference (pinned repo digest or built local image ID),
+  `--pull=never` (no implicit pull);
 - `--network=none`, `--read-only`, non-root numeric user `65534:65534`,
   `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`, `--pids-limit`,
   memory and swap limits, and a CPU quota;
@@ -210,8 +266,9 @@ sealed bundle that passes the embedded schema and bundle-ID verification.
   scheme. Without a key it reports signed content as **signature NOT verified**.
 
 `evidence.Build` writes one bounded log artifact per run (`logs/before-1.log`,
-`logs/after-1.log`, …), redacts recognised secrets before hashing/storing,
-records `log_sha256` and a bounded `log_excerpt`, and marks redacted/truncated
+`logs/after-1.log`, …) plus an optional `logs/build.log` when an explicit pull
+or build ran, redacts recognised secrets before hashing/storing, records
+`log_sha256` and a bounded `log_excerpt` for runs, and marks redacted/truncated
 artifacts. Redaction is best effort, not a guarantee — see the threat model.
 `Built.Write` validates schema and ID, rejects unsafe output paths, writes logs
 and `bundle.md`, and writes `bundle.json` last as the commit point.
@@ -219,8 +276,11 @@ and `bundle.md`, and writes `bundle.json` last as the commit point.
 ## CLI and exit codes
 
 ```text
-proofgate verify --report FILE [--repo DIR] [--image REF] [--runs N]
-                [--out DIR] [--config FILE] [--sign-key FILE]
+proofgate verify --report FILE [--repo DIR] [--image REF] [--pull]
+                [--dockerfile FILE] [--build-context DIR]
+                [--compose-file FILE] [--compose-service NAME]
+                [--devcontainer PATH] [--allow-build-network]
+                [--runs N] [--out DIR] [--config FILE] [--sign-key FILE]
 proofgate patch-check ...          # same flags, subject.head_commit required
 proofgate bundle verify --bundle FILE [--public-key FILE]
 proofgate policy validate|evaluate ...
@@ -239,7 +299,7 @@ codes above.
 | 0 | `reproduced` (or a non-verification command succeeded) |
 | 1 | usage, configuration, I/O, signing, Docker or other operational error |
 | 2 | `not_reproduced` |
-| 3 | `needs_information` — incomplete/malformed report, recipe, image or commit; no bundle |
+| 3 | `needs_information` — incomplete/malformed report, recipe, image/build definition or commit; no bundle |
 | 4 | `inconclusive` — timeout, error or conflicting vulnerable-phase runs |
 
 Default output is `<output_dir>/<bundle_id>/` (default
@@ -254,10 +314,11 @@ files. Completed verifications are recorded in `.proofgate/history.db` unless
 Configuration is optional strict YAML (`proofgate.yml`/`proofgate.yaml` in the
 working directory, or `--config`). Keys: `version`, `runs_per_phase`,
 `timeout_seconds`, `memory_mb`, `cpu_millis`, `pids_limit`, `tmpfs_mb`,
-`log_limit_bytes`, `log_excerpt_bytes`, `output_dir`, `history_path`,
-`retention_days`. Unknown keys and out-of-range values are rejected. Defaults:
-3 runs, 120 s timeout, 512 MiB, 1 CPU, 128 PIDs, 64 MiB tmpfs, 1 MiB log
-capture, 4 KiB excerpt, `.proofgate/history.db`, 90-day row retention.
+`log_limit_bytes`, `log_excerpt_bytes`, `build_timeout_seconds`, `output_dir`,
+`history_path`, `retention_days`. Unknown keys and out-of-range values are
+rejected. Defaults: 3 runs, 120 s timeout, 512 MiB, 1 CPU, 128 PIDs, 64 MiB
+tmpfs, 1 MiB log capture, 4 KiB excerpt, 600 s image build/pull timeout,
+`.proofgate/history.db`, 90-day row retention.
 
 The tool makes no external calls other than the operator's local Docker CLI;
 there is no telemetry.
@@ -266,7 +327,7 @@ there is no telemetry.
 
 Phase 1 P0 and the policy/history/signing P1 tickets are implemented and
 tested: PG-101, PG-102, PG-103, PG-104, PG-105, PG-106, PG-107, PG-108, PG-109,
-PG-202 and PG-203. The Docker runner and snapshot workspace are
+PG-110, PG-202 and PG-203. The Docker runner and snapshot workspace are
 unit-tested with an injected fake Docker CLI and live-tested by the GitHub
 Actions **Docker live checks** job on Ubuntu (Docker 29.4.2, digest-pinned
 `alpine`): isolation, network blocking, fixed environment, timeout cleanup,
@@ -278,8 +339,12 @@ comment); see [github-action.md](github-action.md). Policy routing was
 exercised live for a reproduced issue (triage label) and a missing-evidence
 issue (follow-up label + comment, no bundle); see [policy.md](policy.md).
 Local SQLite history, metadata-only queries and row-only retention are
-described in [history.md](history.md). The current Windows host cannot run
-Docker Desktop, so local live runs are unavailable. Dockerfile/Compose builds,
-image pulling, broader redaction hardening, cosign/Sigstore, hosted services
-and optional agent completion are not in this slice. See
+described in [history.md](history.md). Sandbox image sources (FR-02: prebuilt
+digest, explicit pull, Dockerfile, strict Compose service and devcontainer.json
+subset) are described above and in [ADR 0003](decisions/0003-sandbox-image-builds-and-pull.md).
+The current Windows host cannot run Docker Desktop, so local live runs are
+unavailable. Devcontainer features/lifecycle commands/mounts, Compose runtime
+semantics and multi-file overrides, build args/secrets/SSH, implicit image
+pulls, broader redaction hardening, cosign/Sigstore, hosted services and
+optional agent completion are not in this slice. See
 [ROADMAP.md](../ROADMAP.md) for ticket status and acceptance criteria.

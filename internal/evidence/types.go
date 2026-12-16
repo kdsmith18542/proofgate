@@ -56,8 +56,18 @@ type RunInput struct {
 	LogTruncated bool
 }
 
+// BuildLogInput is optional bounded output from an explicit sandbox image
+// build or pull. When supplied to [Build], it is redacted and stored as
+// "logs/build.log" with a matching artifact entry.
+type BuildLogInput struct {
+	Data        []byte
+	Truncated   bool
+	Description string
+}
+
 // BuildInput is everything needed to build an unsigned, unsealed evidence
-// bundle. Fields map one-to-one onto the 0.1.0 bundle schema.
+// bundle. Fields map one-to-one onto the 0.1.0 bundle schema, except BuildLog
+// which becomes an artifact file.
 //
 // CreatedAt defaults to the current UTC time when zero. LogExcerptBytes
 // defaults to [DefaultLogExcerptBytes] when zero and must not be negative.
@@ -75,6 +85,7 @@ type BuildInput struct {
 	Limitations     []string
 	CreatedAt       time.Time
 	LogExcerptBytes int
+	BuildLog        *BuildLogInput
 }
 
 // Built is the result of [Build]: the unsealed bundle and the log files that

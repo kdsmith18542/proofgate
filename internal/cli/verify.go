@@ -12,6 +12,7 @@ import (
 
 	"proofgate/internal/config"
 	"proofgate/internal/evidence"
+	"proofgate/internal/imagebuild"
 	"proofgate/internal/imagepin"
 	"proofgate/internal/ingest"
 	"proofgate/internal/model"
@@ -23,14 +24,21 @@ import (
 )
 
 type verifyOptions struct {
-	report    string
-	repo      string
-	image     string
-	out       string
-	config    string
-	signKey   string
-	runs      int
-	noHistory bool
+	report            string
+	repo              string
+	image             string
+	pull              bool
+	dockerfile        string
+	buildContext      string
+	composeFile       string
+	composeService    string
+	devcontainer      string
+	allowBuildNetwork bool
+	out               string
+	config            string
+	signKey           string
+	runs              int
+	noHistory         bool
 }
 
 func parseVerifyFlags(command string, args []string, stdout, stderr io.Writer) (verifyOptions, bool, int) {
@@ -45,6 +53,13 @@ func parseVerifyFlags(command string, args []string, stdout, stderr io.Writer) (
 	fs.StringVar(&opts.report, "report", "", "report file (required)")
 	fs.StringVar(&opts.repo, "repo", ".", "local git repository")
 	fs.StringVar(&opts.image, "image", "", "digest-pinned image reference override")
+	fs.BoolVar(&opts.pull, "pull", false, "explicitly pull the digest-pinned image before running")
+	fs.StringVar(&opts.dockerfile, "dockerfile", "", "build the sandbox image from a Dockerfile")
+	fs.StringVar(&opts.buildContext, "build-context", "", "build context directory for --dockerfile (default: Dockerfile's directory)")
+	fs.StringVar(&opts.composeFile, "compose-file", "", "Compose YAML file whose service image/build defines the sandbox image")
+	fs.StringVar(&opts.composeService, "compose-service", "", "service name for --compose-file when the file defines multiple services")
+	fs.StringVar(&opts.devcontainer, "devcontainer", "", "devcontainer.json file (or directory) defining the sandbox image")
+	fs.BoolVar(&opts.allowBuildNetwork, "allow-build-network", false, "allow network access during Dockerfile build RUN steps (default: disabled)")
 	fs.StringVar(&opts.out, "out", "", "exact output directory")
 	fs.StringVar(&opts.config, "config", "", "YAML config path")
 	fs.StringVar(&opts.signKey, "sign-key", "", "signing private key PEM path (Ed25519 or hybrid Ed25519 + ML-DSA-65)")
@@ -66,6 +81,26 @@ func parseVerifyFlags(command string, args []string, stdout, stderr io.Writer) (
 	}
 	if opts.runs != 0 && (opts.runs < 1 || opts.runs > 50) {
 		return opts, true, usageError(stderr, "--runs must be between 1 and 50, got %d", opts.runs)
+	}
+	buildSources := 0
+	for _, value := range []string{opts.dockerfile, opts.composeFile, opts.devcontainer} {
+		if value != "" {
+			buildSources++
+		}
+	}
+	switch {
+	case buildSources > 1:
+		return opts, true, usageError(stderr, "specify only one of --dockerfile, --compose-file or --devcontainer")
+	case opts.buildContext != "" && opts.dockerfile == "":
+		return opts, true, usageError(stderr, "--build-context requires --dockerfile")
+	case opts.composeService != "" && opts.composeFile == "":
+		return opts, true, usageError(stderr, "--compose-service requires --compose-file")
+	case opts.image != "" && buildSources > 0:
+		return opts, true, usageError(stderr, "--image cannot be combined with --dockerfile, --compose-file or --devcontainer")
+	case opts.pull && buildSources > 0:
+		return opts, true, usageError(stderr, "--pull applies only to a digest-pinned image, not a build source")
+	case opts.allowBuildNetwork && buildSources == 0:
+		return opts, true, usageError(stderr, "--allow-build-network requires --dockerfile, --compose-file or --devcontainer")
 	}
 	return opts, false, 0
 }
@@ -93,16 +128,38 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 		return usageError(stderr, "read report: %v", err)
 	}
 
-	imageRef := report.BaseImage
-	if opts.image != "" {
-		imageRef, err = imagepin.Parse(opts.image)
-		if err != nil {
-			return usageError(stderr, "--image: %v", err)
+	buildSource := opts.dockerfile != "" || opts.composeFile != "" || opts.devcontainer != ""
+	var imageReq imagebuild.Request
+	if buildSource {
+		imageReq = imagebuild.Request{
+			Dockerfile:        opts.dockerfile,
+			BuildContext:      opts.buildContext,
+			ComposeFile:       opts.composeFile,
+			ComposeService:    opts.composeService,
+			Devcontainer:      opts.devcontainer,
+			AllowBuildNetwork: opts.allowBuildNetwork,
 		}
+	} else {
+		imageRef := report.BaseImage
+		if opts.image != "" {
+			imageRef, err = imagepin.Parse(opts.image)
+			if err != nil {
+				return usageError(stderr, "--image: %v", err)
+			}
+		}
+		if imageRef.Pinned == "" {
+			fmt.Fprintf(stderr, "proofgate %s: needs_information: no pinned container image; set subject.base_image in the report, pass --image repo@sha256:<64 hex>, or supply a sandbox build with --dockerfile, --compose-file or --devcontainer\n", command)
+			return ExitNeedsInformation
+		}
+		imageReq = imagebuild.Request{Image: imageRef.Pinned, Pull: opts.pull}
 	}
-	if imageRef.Pinned == "" {
-		fmt.Fprintf(stderr, "proofgate %s: needs_information: no pinned container image; set subject.base_image in the report or pass --image repo@sha256:<64 hex>\n", command)
-		return ExitNeedsInformation
+	imagePlan, err := imagebuild.PlanSource(imageReq)
+	if err != nil {
+		if errors.Is(err, imagebuild.ErrInvalidSource) {
+			fmt.Fprintf(stderr, "proofgate %s: needs_information: %v\n", command, err)
+			return ExitNeedsInformation
+		}
+		return usageError(stderr, "prepare sandbox image source: %v", err)
 	}
 
 	if opts.runs != 0 {
@@ -134,7 +191,7 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 	cancelCheck()
 	if err != nil {
 		fmt.Fprintf(stderr, "proofgate %s: Docker runner is not available: %v\n", command, err)
-		fmt.Fprintln(stderr, "Install a Docker-compatible runtime, start its daemon, ensure the docker CLI is on PATH, and pull the pinned image explicitly before running ProofGate.")
+		fmt.Fprintln(stderr, "Install a Docker-compatible runtime, start its daemon, and ensure the docker CLI is on PATH before running ProofGate.")
 		return ExitError
 	}
 
@@ -166,6 +223,22 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 			return usageError(stderr, "prepare patched snapshot: %v", err)
 		}
 		snapshots = append(snapshots, headSnap)
+	}
+
+	if imagePlan.IsBuild() || imagePlan.Pull {
+		fmt.Fprintf(stderr, "proofgate %s: %s\n", command, imagePlan.Description)
+	}
+	imageResult, err := deps.images(cfg).Resolve(ctx, imagePlan)
+	if err != nil {
+		if ctx.Err() != nil {
+			fmt.Fprintf(stderr, "proofgate %s: interrupted: %v\n", command, ctx.Err())
+			return ExitError
+		}
+		fmt.Fprintf(stderr, "proofgate %s: sandbox image preparation failed: %v\n", command, err)
+		return ExitError
+	}
+	if imageResult.ImageRef.Pinned == "" || imageResult.Digest == "" {
+		return usageError(stderr, "sandbox image preparation returned an incomplete image reference")
 	}
 
 	limits := model.Limits{
@@ -201,7 +274,7 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 			}
 			started := deps.now().UTC()
 			spec := sandbox.Spec{
-				ImageRef:      imageRef.Pinned,
+				ImageRef:      imageResult.ImageRef.Pinned,
 				Command:       append([]string(nil), recipeValue.Command...),
 				WorkingDir:    recipeValue.WorkingDir,
 				SnapshotDir:   phaseInfo.snap.Dir,
@@ -273,6 +346,12 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 	}
 
 	limitations := verifier.Limitations(outcome)
+	if imageResult.Built {
+		limitations = append(limitations, "The sandbox image was built locally from an operator-supplied build definition before verification. Build steps run on the Docker builder rather than inside the hardened verification container; the verification runs themselves used the isolation settings recorded in this bundle.")
+	}
+	if imageResult.Pulled {
+		limitations = append(limitations, "The sandbox image was fetched by an explicit operator-requested pull before verification; the verification runs themselves used the isolation settings recorded in this bundle.")
+	}
 	limitations = append(limitations,
 		"This bundle was produced by ProofGate's deterministic verifier; no language model was used to decide the verdict.",
 		"An optional signature, when present, binds the canonical bundle content to a signing key; it does not by itself prove the claim or establish that the signer is trustworthy.",
@@ -300,7 +379,7 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 	}
 	subject := report.Subject
 	subject.BaseCommit = baseSnap.Commit
-	subject.BaseImageDigest = imageRef.Digest
+	subject.BaseImageDigest = imageResult.Digest
 	if headSnap != nil {
 		subject.HeadCommit = headSnap.Commit
 	} else {
@@ -308,6 +387,19 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 	}
 	claim := report.Claim
 	claim.ReportSHA256 = report.RawSHA256
+
+	var buildLog *evidence.BuildLogInput
+	if imageResult.Built || imageResult.Pulled {
+		description := "Output of sandbox image build"
+		if imageResult.Pulled && !imageResult.Built {
+			description = "Output of explicit sandbox image pull"
+		}
+		buildLog = &evidence.BuildLogInput{
+			Data:        append([]byte(nil), imageResult.Log...),
+			Truncated:   imageResult.LogTruncated,
+			Description: description,
+		}
+	}
 
 	built, err := evidence.Build(evidence.BuildInput{
 		Generator:       version.Generator(),
@@ -321,6 +413,7 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 		Limitations:     limitations,
 		CreatedAt:       deps.now().UTC(),
 		LogExcerptBytes: cfg.LogExcerptBytes,
+		BuildLog:        buildLog,
 	})
 	if err != nil {
 		return usageError(stderr, "build evidence bundle: %v", err)

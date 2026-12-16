@@ -12,7 +12,8 @@ the manual walkthrough below explains each step.
 > command and by a live GitHub Actions job (`Docker live checks`, Docker
 > 29.4.2, digest-pinned `alpine`) exercising isolation, network blocking, fixed
 > environment, timeout cleanup, signed patch verification, `not_reproduced`,
-> `inconclusive` paths and the deliberately vulnerable demo below. The current
+> `inconclusive` paths, explicit image builds (Dockerfile, Compose,
+> devcontainer) and the deliberately vulnerable demo below. The current
 > Windows 10 1909 host cannot run Docker
 > Desktop without an OS update and elevation, so the exact commands below were
 > not run on this host; use a supported Docker host or CI. If Docker is
@@ -25,8 +26,10 @@ the manual walkthrough below explains each step.
 - Go 1.27.5 or newer (`go.mod` targets `go 1.27.5`).
 - Git on `PATH`.
 - A running Docker daemon and the `docker` CLI on `PATH`.
-- An image that already exists locally. ProofGate **never pulls**; pull it
-  yourself if needed.
+- A digest-pinned image that already exists locally (pull it yourself if
+  needed), or an operator-supplied Dockerfile/Compose/devcontainer definition
+  to build one. ProofGate **never pulls implicitly**; `--pull` performs an
+  explicit digest-pinned pull and build/network behavior is described below.
 
 Build and run the checks:
 
@@ -69,11 +72,12 @@ the patch check passed, the before/after logs show the expected behavior, and
 the signature verifies.
 
 The script uses an existing digest-pinned image when
-`PROOFGATE_DEMO_IMAGE=alpine@sha256:...` is set; otherwise it explicitly pulls
-`alpine:3.20` to resolve its digest. ProofGate itself never pulls. The GitHub
-Actions Docker live-checks job runs this script on a clean `ubuntu-latest`
-runner. See [the demo README](../examples/demo/README.md) for the synthetic
-defect and files.
+`PROOFGATE_DEMO_IMAGE=alpine@sha256:...` is set; otherwise the demo script
+externally pulls `alpine:3.20` to resolve its digest. ProofGate itself does not
+pull implicitly. The GitHub Actions Docker live-checks job runs this script on
+a clean `ubuntu-latest` runner, and also exercises explicit Dockerfile/Compose/
+devcontainer image builds. See [the demo README](../examples/demo/README.md)
+for the synthetic defect and files.
 
 ## 1. Generate a signing key
 
@@ -143,9 +147,56 @@ echo "$IMAGE"
 ```
 
 `$IMAGE` looks like `alpine@sha256:<64 hex>`. Pass it as `--image`; only
-digest-pinned references are accepted. ProofGate passes `--pull=never`, so a
-missing local image fails with a clear error rather than silently fetching
-content.
+digest-pinned references are accepted. ProofGate passes `--pull=never` to the
+verification container, so a missing local image fails with a clear error
+rather than silently fetching content. To let ProofGate perform the pull
+itself, pass `--pull` together with a `repository@sha256:<64 hex>` reference;
+that explicit pull is bounded, redacted and recorded as `logs/build.log`.
+
+### Or build the sandbox image
+
+Build inputs are operator-supplied and never read from the untrusted report.
+Choose one source (they are mutually exclusive with `--image`):
+
+```sh
+# Dockerfile + implicit context (the Dockerfile's directory)
+proofgate verify --report report.json --repo "$DEMO" \
+  --dockerfile path/to/Dockerfile --out out
+
+# Explicit build context
+proofgate verify --report report.json --repo "$DEMO" \
+  --dockerfile path/to/Dockerfile --build-context path/to/context --out out
+
+# Compose service (one service may be selected implicitly)
+proofgate verify --report report.json --repo "$DEMO" \
+  --compose-file compose.yml --compose-service sandbox --out out
+
+# Strict devcontainer.json subset (file or directory)
+proofgate verify --report report.json --repo "$DEMO" \
+  --devcontainer .devcontainer/devcontainer.json --out out
+```
+
+Supported definitions:
+
+- A **Dockerfile** path with an optional build context directory (defaults to
+  the Dockerfile's directory).
+- A **Compose YAML** file with a selected service whose `image` is
+  digest-pinned or whose `build` mapping uses only `context`, `dockerfile` and
+  `target`. Runtime Compose settings (volumes, ports, environment, privileged,
+  secrets) are ignored because ProofGate runs its own hardened container; other
+  build keys fail closed.
+- A **devcontainer.json** with JSONC comments/trailing commas accepted and only
+  `name`, `image` (digest-pinned), `build {dockerfile, context, target}` or a
+  single `dockerComposeFile` plus `service`. Features, mounts, runArgs,
+  lifecycle commands and other fields fail closed.
+
+Builds pass `--network=none` for `RUN` steps by default, no build args/secrets/
+SSH, and record the resulting local image ID as `subject.base_image_digest`.
+Use `--allow-build-network` only when a build explicitly needs to fetch
+dependencies; verification containers still run with `--network=none`. Build
+output is stored as `logs/build.log`. Build steps execute on the Docker
+builder, so review build definitions and contexts first (see
+[threat-model.md](threat-model.md)).
 
 ## 4. Write a report
 
@@ -238,7 +289,7 @@ proofgate bundle verify --bundle examples/evidence-bundle.example.json
 | 0 | `reproduced` (or non-verification command succeeded) |
 | 1 | usage, config, I/O, signing, Docker or other operational error |
 | 2 | `not_reproduced` |
-| 3 | `needs_information` — incomplete/malformed report, recipe, image or commit; no bundle |
+| 3 | `needs_information` — incomplete/malformed report, recipe, image/build definition or commit; no bundle |
 | 4 | `inconclusive` — timeout, error or conflicting vulnerable-phase runs |
 
 `patch-check` uses the same codes. A patch that does not pass is recorded in
@@ -259,6 +310,7 @@ pids_limit: 128
 tmpfs_mb: 64
 log_limit_bytes: 1048576
 log_excerpt_bytes: 4096
+build_timeout_seconds: 600
 output_dir: .proofgate/runs
 history_path: .proofgate/history.db
 retention_days: 90
@@ -267,7 +319,9 @@ retention_days: 90
 `--runs N` overrides the report and config. Without `--out`, a bundle is
 written under `<output_dir>/<bundle_id>/`. A run that exceeds
 `timeout_seconds` is recorded as `timeout`; timeouts, errors or conflicting
-before runs yield `inconclusive`. `--image` overrides `subject.base_image`.
+before runs yield `inconclusive`. `--image` overrides `subject.base_image`;
+`--dockerfile`/`--compose-file`/`--devcontainer` override both with an explicit
+build. `build_timeout_seconds` limits explicit image pulls/builds.
 `history_path: ""` or `--no-history` disables local history; `retention_days: 0`
 keeps rows forever (default 90 prunes old history rows only, not bundle files).
 
@@ -304,9 +358,11 @@ routing and non-accusatory follow-up comments. See [policy.md](policy.md) and
 | Symptom | What to check |
 |---|---|
 | `Docker runner is not available` / exit 1 | Is the Docker daemon running and `docker` on `PATH`? |
-| Docker exit 125 / image error | The image is not local or the reference is wrong. Pull it explicitly and use its `@sha256:` digest. ProofGate never pulls. |
+| Docker exit 125 / image error | The image is not local or the reference is wrong. Pull it explicitly (or pass `--pull` with a `repo@sha256:` reference) and use its digest. ProofGate never pulls implicitly. |
 | `needs_information: ... base_commit ... not found` | The commit must exist in the `--repo` git repository. Short hashes (7+ hex) are resolved there. |
-| `needs_information: no pinned container image` | Set `subject.base_image` or pass `--image repo@sha256:<64 hex>`. |
+| `needs_information: no pinned container image` | Set `subject.base_image`, pass `--image repo@sha256:<64 hex>`, or build with `--dockerfile`, `--compose-file` or `--devcontainer`. |
+| `needs_information: invalid sandbox image source` | Check the build definition path/fields; malformed, ambiguous or unsupported Dockerfile/Compose/devcontainer inputs exit 3 without a bundle. |
+| `sandbox image preparation failed` / exit 1 | The explicit pull or Docker build failed or timed out. Check the bounded error tail, Dockerfile `RUN` steps, local base image availability and `build_timeout_seconds`. Build `RUN` steps have no network unless `--allow-build-network` is explicitly passed. |
 | `unsafe archive: ... symlink ...` | The selected commit contains a symlink; this slice rejects symlinks when snapshotting. |
 | `inconclusive` with `timeout` runs | Raise `timeout_seconds` only after checking that the recipe is not hanging; review `runs[]` and logs. |
 | `Patch check did not pass` | The after runs still showed the signal, were inconsistent/timed out, or the before phase never reproduced the signal. See `patch_check.note`. |

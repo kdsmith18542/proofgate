@@ -58,7 +58,29 @@ Inputs and flags:
                        Default: the current directory.
   --image REF          Override subject.base_image. Must be digest-pinned:
                        repo@sha256:<64 hex>, or a local sha256:<64 hex> image ID.
-                       No pull is attempted; pull explicitly first if missing.
+                       No implicit pull is attempted.
+  --pull               Explicitly pull the digest-pinned image (repo@sha256:...)
+                       before running. Off by default; network is used only for
+                       this explicit operator-requested pull and the output is
+                       recorded as a bounded, redacted build log artifact.
+  --dockerfile FILE    Build the sandbox image from FILE before running.
+                       --build-context defaults to FILE's directory.
+  --build-context DIR  Explicit build context directory for --dockerfile.
+  --compose-file FILE  Read a Compose YAML file and use the selected service's
+                       build or digest-pinned image. Runtime Compose settings
+                       (volumes, ports, env, privileged, secrets) are ignored;
+                       build mapping fields are restricted to context, dockerfile
+                       and target.
+  --compose-service NAME  Service to use when --compose-file defines more than
+                       one; optional when the file has exactly one service.
+  --devcontainer PATH  devcontainer.json file (or a directory containing
+                       devcontainer.json). Supports image, build {dockerfile,
+                       context, target} or a single dockerComposeFile + service.
+                       Other devcontainer fields are rejected.
+  --allow-build-network  Allow network access for Dockerfile RUN steps during
+                       an explicit build. Build network is disabled by default
+                       (--network=none). The verification containers always run
+                       with network disabled regardless.
   --runs N             Override runs_per_phase (1-50). Precedence: --runs,
                        report recipe, config runs_per_phase.
   --out DIR            Exact output directory. Default:
@@ -74,13 +96,17 @@ Inputs and flags:
 
 Configuration keys (proofgate.yml): version, runs_per_phase, timeout_seconds,
 memory_mb, cpu_millis, pids_limit, tmpfs_mb, log_limit_bytes,
-log_excerpt_bytes, output_dir, history_path, retention_days. Unknown keys are rejected.
+log_excerpt_bytes, build_timeout_seconds, output_dir, history_path,
+retention_days. Unknown keys are rejected.
 Set history_path: "" to disable local history. retention_days prunes history rows
 (default 90; 0 keeps rows); bundle files are not deleted by retention.
 
 %s
-The Docker daemon must be reachable and the image must already exist locally.
-ProofGate does not pull, build or test live third-party systems.
+The Docker daemon must be reachable. A prebuilt image must exist locally unless
+--pull is passed; build sources are operator-supplied and never read from the
+report. Builds record the resulting local image ID as subject.base_image_digest.
+ProofGate never pulls implicitly and never builds or tests live third-party
+systems.
 `, command, requiredPatch, exitCodeHelp)
 }
 

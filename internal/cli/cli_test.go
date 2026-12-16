@@ -203,7 +203,7 @@ func TestVersionAndHelp(t *testing.T) {
 		}
 	}
 	code, stdout, _ = runCLI(t, Deps{}, "verify", "--help")
-	for _, want := range []string{"--report", "--repo", "--image", "--runs", "--config", "--sign-key"} {
+	for _, want := range []string{"--report", "--repo", "--image", "--pull", "--dockerfile", "--build-context", "--compose-file", "--compose-service", "--devcontainer", "--allow-build-network", "--runs", "--config", "--sign-key"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("verify --help missing %q", want)
 		}

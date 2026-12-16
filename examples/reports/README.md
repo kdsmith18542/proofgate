@@ -60,7 +60,7 @@ recipe:
 | `subject.repo` | yes** | **May fall back to repository fields in a GitHub payload. A non-empty identifier such as `github.com/owner/repo`; not a local path. |
 | `subject.base_commit` | yes | 7-64 lowercase hexadecimal characters. ProofGate resolves it to the full object ID in `--repo`. |
 | `subject.head_commit` | no | Candidate patched commit, same format. Its presence enables the `after` phase; `patch-check` requires it. |
-| `subject.base_image` | no | Digest-pinned image: `repository@sha256:<64 lowercase hex>` or a local `sha256:<64 hex>` image ID. Tags and other digests are rejected. `--image` overrides it. The image must already exist locally; ProofGate never pulls. |
+| `subject.base_image` | no | Digest-pinned image: `repository@sha256:<64 lowercase hex>` or a local `sha256:<64 hex>` image ID. Tags and other digests are rejected. `--image` overrides it; `--dockerfile`/`--compose-file`/`--devcontainer` override it with an operator-supplied build. The image must already exist locally unless `--pull` is passed; ProofGate never pulls implicitly. |
 | `recipe.type` | yes | `shell`, `go_test` or `command`. |
 | `recipe.command` | shell/command: yes | Non-empty array of non-empty argv strings, no NUL bytes. The array is executed directly inside the container, never through a host shell. Use `["sh", "-c", "..."]` for shell syntax. `go_test` defaults to `["go", "test", "./..."]`. |
 | `recipe.runs_per_phase` | no | 1-50, default 3. CLI `--runs` overrides it; otherwise config `runs_per_phase` is the default when omitted. |
@@ -126,6 +126,7 @@ three of them omits optional values and relies on defaults; the normalized
 recipe is identical. Ingest tests assert this equivalence.
 
 To verify a **real** report you also need a local git repository containing the
-claimed commits and a locally available, digest-pinned container image. See
+claimed commits and either a locally available digest-pinned container image or
+an operator-supplied Dockerfile/Compose/devcontainer build definition. See
 [the quickstart](../../docs/quickstart.md) and the synthetic sealed bundle in
 [`examples/`](../README.md).

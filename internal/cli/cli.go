@@ -21,6 +21,8 @@ import (
 	"runtime"
 	"time"
 
+	"proofgate/internal/config"
+	"proofgate/internal/imagebuild"
 	"proofgate/internal/sandbox"
 	"proofgate/internal/version"
 )
@@ -38,6 +40,7 @@ const (
 // zero value, which selects the real Docker CLI and the system clock.
 type Deps struct {
 	Runner sandbox.Runner
+	Images imagebuild.Resolver
 	Now    func() time.Time
 }
 
@@ -53,6 +56,16 @@ func (d Deps) runner() sandbox.Runner {
 		return d.Runner
 	}
 	return sandbox.NewDocker(nil)
+}
+
+func (d Deps) images(cfg config.Config) imagebuild.Resolver {
+	if d.Images != nil {
+		return d.Images
+	}
+	return imagebuild.NewDocker(&imagebuild.Options{
+		Timeout:       time.Duration(cfg.BuildTimeoutSeconds) * time.Second,
+		LogLimitBytes: cfg.LogLimitBytes,
+	})
 }
 
 // fallbackArch is used only if the runtime reports no architecture.

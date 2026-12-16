@@ -86,8 +86,8 @@ func Build(in BuildInput) (*Built, error) {
 	}
 
 	runs := make([]model.Run, 0, len(in.Runs))
-	artifacts := make([]model.Artifact, 0, len(in.Runs))
-	files := make(map[string][]byte, len(in.Runs))
+	artifacts := make([]model.Artifact, 0, len(in.Runs)+1)
+	files := make(map[string][]byte, len(in.Runs)+1)
 	seen := make(map[string]struct{}, len(in.Runs))
 	anyTruncated := false
 
@@ -148,6 +148,40 @@ func Build(in BuildInput) (*Built, error) {
 		artifacts = append(artifacts, model.Artifact{
 			Path:        logPath,
 			SHA256:      logSHA,
+			MediaType:   "text/plain",
+			SizeBytes:   int64(len(stored)),
+			Redacted:    redacted,
+			Description: description,
+		})
+	}
+
+	if in.BuildLog != nil {
+		stored, redacted := redactLog(in.BuildLog.Data)
+		if in.BuildLog.Truncated {
+			anyTruncated = true
+			stored = appendTruncationMarker(stored)
+		}
+		const buildLogPath = logsDir + "/build.log"
+		sum := sha256.Sum256(stored)
+		buildSHA := hex.EncodeToString(sum[:])
+		description := in.BuildLog.Description
+		if strings.TrimSpace(description) == "" {
+			description = "Output of sandbox image preparation"
+		}
+		var flags []string
+		if redacted {
+			flags = append(flags, "redacted")
+		}
+		if in.BuildLog.Truncated {
+			flags = append(flags, "truncated by runner")
+		}
+		if len(flags) > 0 {
+			description += " (" + strings.Join(flags, "; ") + ")"
+		}
+		files[buildLogPath] = stored
+		artifacts = append(artifacts, model.Artifact{
+			Path:        buildLogPath,
+			SHA256:      buildSHA,
 			MediaType:   "text/plain",
 			SizeBytes:   int64(len(stored)),
 			Redacted:    redacted,

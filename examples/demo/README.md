@@ -43,7 +43,7 @@ The script:
    logs, and runs `proofgate bundle verify --public-key`.
 
 All temporary demo files are removed on exit. The demo needs network only if it
-has to pull `alpine:3.20`; ProofGate itself never pulls.
+has to pull `alpine:3.20`; ProofGate itself never pulls implicitly.
 
 The GitHub Actions **Docker live checks** job runs this script on a clean
 `ubuntu-latest` runner (using the already-pinned `PROOFGATE_LIVE_IMAGE`). It

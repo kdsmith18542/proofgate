@@ -19,9 +19,15 @@ again, uploads the artifact and posts the opt-in comment.
   sandbox, so the action never executes a reproducer on the runner host.
 - The workflow must check out the target repository with enough history for the
   claimed `base_commit`/`head_commit` (use `fetch-depth: 0`).
-- The image must already exist on the runner when ProofGate runs. The action
-  never pulls or builds images — pull the digest-pinned image explicitly in a
-  previous step.
+- The image must already exist on the runner unless you explicitly opt in to
+  `pull: true` (digest-pinned `repo@sha256:...` only) or supply one operator-
+  supplied build source: `dockerfile` (+ optional `build-context`),
+  `compose-file` (+ `compose-service` when needed) or `devcontainer`. The action
+  never pulls implicitly. Builds run with network disabled for `RUN` steps by
+  default (`allow-build-network: true` is an explicit opt-in), record the
+  resulting local image ID in `subject.base_image_digest`, and store bounded,
+  redacted output as `logs/build.log`. Build definitions execute on the Docker
+  builder, so review them and never put secrets in the build context.
 - `jq`, `gh` and `bash` are available on GitHub-hosted Ubuntu runners. The
   action builds its own `proofgate` binary from the action repository with
   Go 1.27.x.
@@ -43,7 +49,14 @@ otherwise granting access.
 | `report` | `''` | Path to a report file (normalized JSON, Markdown with a `proofgate` block, or exported GitHub payload). Leave empty when `event-issue` is `true`. |
 | `event-issue` | `'false'` | Fetch the triggering issue/PR with `gh api` and use that payload as the report. Requires an issue/PR number. |
 | `repo` | `'.'` | Local git repository containing the claimed commits. |
-| `image` | `''` | Digest-pinned image override. The image must already exist locally. |
+| `image` | `''` | Digest-pinned image override. The image must already exist locally unless `pull` is `true` or a build source is supplied. |
+| `pull` | `'false'` | Explicitly pull the digest-pinned `repo@sha256:...` image before running (never implicit). |
+| `dockerfile` | `''` | Build the sandbox image from this Dockerfile path. |
+| `build-context` | `''` | Build context for `dockerfile`; defaults to the Dockerfile's directory. |
+| `compose-file` | `''` | Compose YAML file; use the selected service's digest-pinned `image` or strict `build` (`context`, `dockerfile`, `target`). Runtime Compose settings are ignored. |
+| `compose-service` | `''` | Service name when `compose-file` defines multiple services. |
+| `devcontainer` | `''` | devcontainer.json file or directory (strict subset: `image`, `build {dockerfile, context, target}` or single `dockerComposeFile` + `service`). |
+| `allow-build-network` | `'false'` | Allow network access for Dockerfile `RUN` steps during an explicit build. Verification containers always run with network disabled. |
 | `config` | `''` | Optional `proofgate.yml` path. |
 | `runs` | `''` | Optional `runs_per_phase` override (1–50). |
 | `sign-key` | `''` | Optional signing private-key PEM path: Ed25519, or a hybrid Ed25519 + ML-DSA-65 key from `proofgate keygen --scheme hybrid`. The action's consistency step runs `bundle verify` without `--public-key`; to authenticate a signature, verify the artifact with the trusted public key separately (see [signatures.md](signatures.md)). |
@@ -85,7 +98,9 @@ The action separates “verification ran and produced evidence” from policy:
 - Exit 0 (`reproduced`), 2 (`not_reproduced`) and 4 (`inconclusive`) all produce
   a bundle, upload the artifact and succeed by default. Use the `verdict` /
   `exit-code` outputs or `fail-on-not-reproduced: true` for stricter gating.
-- Exit 3 (`needs_information`) and exit 1 (operational error) produce no bundle;
+- Exit 3 (`needs_information`, including malformed/unsupported image build
+  definitions) and exit 1 (operational error, including pull/build failures)
+  produce no bundle;
   without policy routing the action fails so the missing evidence is visible.
   The `verdict` output is still `needs_information` for exit 3, and `policy`
   routing (when supplied and an issue number is present) applies the
@@ -166,7 +181,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Pull the pinned image (operator network action; ProofGate never pulls)
+      - name: Pull the pinned image (operator network action; ProofGate never pulls implicitly)
         run: docker pull ghcr.io/example/your-image@sha256:<64 hex>
       - uses: kdsmith18542/proofgate@main
         with:
@@ -176,6 +191,19 @@ jobs:
           event-issue: ${{ github.event_name == 'issues' || inputs.event-issue }}
           issue-number: ${{ inputs.issue-number }}
           comment: ${{ github.event_name == 'issues' || inputs.comment }}
+```
+
+Alternatively, drop the explicit pull step and pass `pull: true` with the same
+digest-pinned image, or replace `image` with one build source:
+
+```yaml
+        with:
+          report: reports/report.json
+          repo: .
+          dockerfile: containers/Dockerfile
+          build-context: .
+          # or compose-file: compose.yml, compose-service: sandbox
+          # or devcontainer: .devcontainer/devcontainer.json
 ```
 
 The label-trigger branch uses the issue body as the report; the issue must

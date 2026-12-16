@@ -198,6 +198,70 @@ func TestBuildTruncationAndExcerptCap(t *testing.T) {
 	}
 }
 
+func TestBuildLogArtifactRedactionAndTruncation(t *testing.T) {
+	in := sampleInput()
+	in.BuildLog = &BuildLogInput{
+		Data:        []byte("Step 1/2 token=ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nlast line\n"),
+		Truncated:   true,
+		Description: "Output of sandbox image build",
+	}
+	built := sealedBuilt(t, in)
+	b := built.Bundle
+	if len(b.Artifacts) != 3 {
+		t.Fatalf("artifacts = %d, want 3 (2 runs + build log)", len(b.Artifacts))
+	}
+	buildArtifact := b.Artifacts[2]
+	if buildArtifact.Path != "logs/build.log" || !buildArtifact.Redacted || !strings.Contains(buildArtifact.Description, "redacted") || !strings.Contains(buildArtifact.Description, "truncated") {
+		t.Fatalf("build log artifact = %+v", buildArtifact)
+	}
+	stored := string(built.Files["logs/build.log"])
+	if strings.Contains(stored, "ghp_aaaaaaaa") || !strings.Contains(stored, "[REDACTED]") {
+		t.Fatalf("build log was not redacted: %q", stored)
+	}
+	if !strings.Contains(stored, TruncationMarker) {
+		t.Fatalf("build log missing truncation marker: %q", stored)
+	}
+	sum := sha256.Sum256([]byte(stored))
+	if buildArtifact.SHA256 != hex.EncodeToString(sum[:]) || buildArtifact.SizeBytes != int64(len(stored)) {
+		t.Fatalf("build log artifact hash/size mismatch: %+v", buildArtifact)
+	}
+	foundTruncLimit := false
+	for _, lim := range b.Limitations {
+		if lim == TruncationLimitation {
+			foundTruncLimit = true
+		}
+	}
+	if !foundTruncLimit {
+		t.Fatalf("truncation limitation missing for truncated build log: %v", b.Limitations)
+	}
+	dir := filepath.Join(t.TempDir(), "bundle")
+	if err := built.Write(dir); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "logs", "build.log"))
+	if err != nil {
+		t.Fatalf("read build log: %v", err)
+	}
+	if string(raw) != stored {
+		t.Fatalf("written build log differs from stored bytes")
+	}
+	jsonRaw, err := os.ReadFile(filepath.Join(dir, "bundle.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(jsonRaw, []byte("ghp_aaaaaaaa")) {
+		t.Fatal("build log canary leaked into bundle.json")
+	}
+
+	// An empty-but-present build log still produces an artifact.
+	in2 := sampleInput()
+	in2.BuildLog = &BuildLogInput{}
+	built2 := sealedBuilt(t, in2)
+	if len(built2.Bundle.Artifacts) != 3 || built2.Bundle.Artifacts[2].Path != "logs/build.log" || built2.Bundle.Artifacts[2].SizeBytes != 0 {
+		t.Fatalf("empty build log artifacts = %+v", built2.Bundle.Artifacts)
+	}
+}
+
 func TestBundleIDIsDeterministicAcrossTiming(t *testing.T) {
 	a := sealedBuilt(t, sampleInput())
 	in := sampleInput()

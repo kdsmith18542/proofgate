@@ -15,7 +15,7 @@ func TestDefaultsAreSafe(t *testing.T) {
 	if cfg.RunsPerPhase != 3 || cfg.TimeoutSeconds != 120 || cfg.MemoryMB != 512 || cfg.CPUMillis != 1000 {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
-	if cfg.PidsLimit <= 0 || cfg.TmpfsMB <= 0 || cfg.LogLimitBytes <= 0 {
+	if cfg.PidsLimit <= 0 || cfg.TmpfsMB <= 0 || cfg.LogLimitBytes <= 0 || cfg.BuildTimeoutSeconds != 600 {
 		t.Fatalf("missing finite runtime limits: %+v", cfg)
 	}
 	if cfg.HistoryPath == "" || cfg.RetentionDays != 90 {
@@ -24,11 +24,11 @@ func TestDefaultsAreSafe(t *testing.T) {
 }
 
 func TestDecodeOverridesOnlyProvidedFields(t *testing.T) {
-	cfg, err := Decode([]byte("timeout_seconds: 30\nruns_per_phase: 2\noutput_dir: out\n"))
+	cfg, err := Decode([]byte("timeout_seconds: 30\nruns_per_phase: 2\nbuild_timeout_seconds: 90\noutput_dir: out\n"))
 	if err != nil {
 		t.Fatalf("Decode: %v", err)
 	}
-	if cfg.TimeoutSeconds != 30 || cfg.RunsPerPhase != 2 || cfg.OutputDir != "out" {
+	if cfg.TimeoutSeconds != 30 || cfg.RunsPerPhase != 2 || cfg.BuildTimeoutSeconds != 90 || cfg.OutputDir != "out" {
 		t.Fatalf("overrides not applied: %+v", cfg)
 	}
 	if cfg.MemoryMB != 512 || cfg.CPUMillis != 1000 || cfg.Version != 1 {
@@ -60,6 +60,8 @@ func TestDecodeRejectsUnknownFieldsAndMultipleDocuments(t *testing.T) {
 		"tmpfs_mb: 0\n",
 		"log_limit_bytes: 0\n",
 		"log_excerpt_bytes: 2097152\n",
+		"build_timeout_seconds: 0\n",
+		"build_timeout_seconds: 86401\n",
 		"output_dir: \"\"\n",
 		"retention_days: -1\n",
 		"retention_days: 3651\n",
