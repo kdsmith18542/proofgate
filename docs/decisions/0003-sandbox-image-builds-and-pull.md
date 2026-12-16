@@ -65,4 +65,5 @@ hardened verification container.
   multi-file overrides, build args/secrets/SSH, implicit pulls, and image
   provenance/SBOM checks remain explicitly out of scope.
 - Live Dockerfile/Compose/devcontainer build tests run in the GitHub Actions
-  Docker live-checks job; unit tests use an injected fake Docker CLI.
+  Docker live-checks job (validated in CI run `49880338557`); unit tests use an
+  injected fake Docker CLI.

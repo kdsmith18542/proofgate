@@ -13,7 +13,8 @@ the manual walkthrough below explains each step.
 > 29.4.2, digest-pinned `alpine`) exercising isolation, network blocking, fixed
 > environment, timeout cleanup, signed patch verification, `not_reproduced`,
 > `inconclusive` paths, explicit image builds (Dockerfile, Compose,
-> devcontainer) and the deliberately vulnerable demo below. The current
+> devcontainer; CI run `49880338557`) and the deliberately vulnerable demo
+> below. The current
 > Windows 10 1909 host cannot run Docker
 > Desktop without an OS update and elevation, so the exact commands below were
 > not run on this host; use a supported Docker host or CI. If Docker is

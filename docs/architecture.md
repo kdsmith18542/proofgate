@@ -333,6 +333,9 @@ Actions **Docker live checks** job on Ubuntu (Docker 29.4.2, digest-pinned
 `alpine`): isolation, network blocking, fixed environment, timeout cleanup,
 signed patch verification, `not_reproduced` and `inconclusive` paths all
 passed, and the same job runs the deliberately vulnerable quickstart demo.
+CI run [`49880338557`](https://github.com/kdsmith18542/proofgate/actions/runs/49880338557)
+also passed real Dockerfile, Compose and devcontainer image builds
+(`TestLiveCLIImageBuild`) in that job.
 The composite GitHub Action was exercised live by manual dispatch (artifact,
 no comment by default) and by an issue-label trigger (artifact plus opt-in
 comment); see [github-action.md](github-action.md). Policy routing was
