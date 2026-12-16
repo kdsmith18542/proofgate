@@ -1,0 +1,249 @@
+# ProofGate architecture
+
+**Status:** early Go MVP slice (PG-101–PG-106) · **Updated:** 2026-12-16
+
+ProofGate turns an untrusted vulnerability report into a normalized claim and
+recipe, executes the recipe in an isolated Docker container against a base
+commit (and an optional patched commit), applies deterministic verdict rules,
+and writes a signed-or-signable evidence bundle plus a Markdown summary.
+
+The core path has **no language model, no telemetry, no network client and no
+host execution of the reproducer**.
+
+## Package map
+
+| Package | Responsibility |
+|---|---|
+| `cmd/proofgate` | CLI entry point; signal-aware context; no business logic. |
+| `internal/cli` | Commands, flags, output, exit codes, key handling, orchestration. |
+| `internal/config` | Strict YAML runtime configuration over safe defaults. |
+| `internal/ingest` | JSON, Markdown, exported GitHub issue and exported GitHub advisory report adapters. No URL fetching. |
+| `internal/recipe` | Recipe input normalization, defaults and validation. |
+| `internal/workspace` | Resolve a commit and export it with `git archive` into a safe temporary snapshot. |
+| `internal/sandbox` | Hardened Docker CLI runner, fixed container environment, limits, bounded logs, cleanup. |
+| `internal/verifier` | Pure, deterministic exit-code classification, verdict rules, patch-check rules and mandatory limitations. |
+| `internal/evidence` | Bundle construction, redaction, artifacts, canonicalization, bundle ID, Ed25519 signing/verification, JSON Schema validation, Markdown rendering, safe writes. |
+| `internal/model` | Shared domain types that mirror evidence-bundle schema 0.1.0. |
+| `internal/imagepin` | Digest-pinned image reference validation. |
+| `internal/version` | Build identity for `--version` and `generator`. |
+| `schemas` | Embeds `evidence-bundle.schema.json` so validation is offline. |
+| `examples/reports` | Synthetic report fixtures for all ingestion adapters. |
+| `examples/evidence-bundle.example.*` | A schema-valid, sealed example bundle and its Markdown summary. |
+
+## Verification flow
+
+```text
+report file ─▶ ingest.ParseFile ─▶ normalized claim + subject + recipe
+                                          │
+               config + CLI flags ────────┤
+                                          ▼
+                            recipe.Normalize / Validate
+                                          │
+                            DockerRunner.Check (daemon + image digest)
+                                          │
+              workspace.Prepare(base_commit) ── git archive ─▶ read-only snapshot
+              workspace.Prepare(head_commit) ── git archive ─▶ read-only snapshot (if patched)
+                                          │
+                  before phase: runs_per_phase × DockerRunner.Run
+                  after phase:  runs_per_phase × DockerRunner.Run (if patch present)
+                                          │
+                            verifier.Evaluate ─▶ verdict + patch_check + limitations
+                                          │
+                       evidence.Build ─▶ evidence.Seal ─▶ optional evidence.Sign
+                                          │
+                         Built.Write(outDir) ─▶ logs/, bundle.md, bundle.json
+```
+
+Preflight failures that mean the report cannot be verified (missing image,
+invalid recipe, unknown commit, missing patch for `patch-check`) exit with code
+3 (`needs_information`) and do **not** write a bundle: the schema requires a
+complete subject/recipe, and inventing a run would be misleading. Once runs
+have been attempted, a bundle is written for every verdict, including
+`inconclusive`. Runner failures during a run are recorded as `error` runs; they
+are never silently skipped.
+
+## Reports and recipes
+
+Report formats and examples are documented in
+[examples/reports/README.md](../examples/reports/README.md). In short:
+
+- Normalized JSON/YAML-shaped JSON: `claim`, `subject`, `recipe`.
+- Markdown: an H1 plus exactly one fenced `proofgate` metadata block (YAML or
+  JSON) containing `claim`, `subject`, `recipe`.
+- Exported GitHub issue or advisory payload: metadata is read from a
+  `proofgate` block in the body/description; source, summary, URL and repo fall
+  back to payload fields. Exported payload files are read locally; ProofGate
+  never calls GitHub.
+
+Report parsing is strict and bounded: 4 MiB maximum, valid UTF-8, no NUL,
+duplicate JSON keys and unknown metadata fields rejected. The report's raw
+bytes are hashed into `claim.report_sha256`.
+
+A normalized recipe has:
+
+- `type`: `shell`, `go_test` or `command`. All recipes are executed as an argv
+  array inside the container; ProofGate never runs the argv through a host
+  shell. For a shell script use e.g. `["sh", "./repro/run.sh"]`; to use shell
+  syntax use `["sh", "-c", "..."]`.
+- `command`: non-empty array of non-empty arguments, no NULs. `go_test` defaults
+  to `["go", "test", "./..."]` when omitted.
+- `runs_per_phase`: default 3, range 1–50. Precedence is `--runs` > explicit
+  report value > `config.runs_per_phase`.
+- `working_dir`: default `/workspace`; must be a clean absolute POSIX path.
+- `expected_before_exit_code` (default 1) and `expected_after_exit_code`
+  (default 0): must differ; each 0–255. For this slice the expected exit code
+  **is** the claimed vulnerable signal.
+
+## Sandbox execution
+
+`internal/sandbox` runs the operator's Docker CLI directly as argv; it does not
+use a host shell or the Docker Go SDK, and it has no host-execution fallback.
+
+For every run the container gets:
+
+- a digest-pinned image reference, `--pull=never` (no implicit pull);
+- `--network=none`, `--read-only`, non-root numeric user `65534:65534`,
+  `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`, `--pids-limit`,
+  memory and swap limits, and a CPU quota;
+- a bind mount of the commit snapshot at `/workspace`, read-only, plus a
+  writable `/tmp` tmpfs sized by `tmpfs_mb` for Go caches and temporary files;
+- only fixed environment variables (`HOME`, `GOCACHE`, `GOTMPDIR`, `TMPDIR`,
+  `XDG_CACHE_HOME` under `/tmp`) — no host environment pass-through, no
+  `--env-file`, no Docker socket, no SSH agent or cloud credentials;
+- an explicit entrypoint override, unique container name, `--rm`, log driver
+  `none`, a per-run wall-clock timeout, and bounded combined stdout/stderr.
+
+On timeout/cancel/failure the runner kills the client and issues an explicit
+`docker rm -f` with a fresh short context; cleanup failure is surfaced. Docker
+CLI exit code 125 (daemon/image/CLI failure) is treated as a runner error, not
+a recipe exit code. See [threat-model.md](threat-model.md) for assumptions and
+residual risk; Docker is not a hard boundary for a targeted kernel exploit.
+
+Snapshots are made with `git rev-parse` + `git archive` from the local repo,
+without touching the user's working tree. The custom extractor rejects unsafe
+tar paths, symlinks/hardlinks and excessive files/bytes. Snapshot files are
+made readable by the container's non-root UID (world-readable within a random
+temporary path that is removed after the run).
+
+## Verdict rules
+
+The exit code is interpreted per phase against the recipe's two expected codes:
+
+| Phase | Exit equals expected before code | Exit equals expected after code | Any other exit |
+|---|---|---|---|
+| `before` | `vulnerable_signal` | `no_vulnerable_signal` | `error` |
+| `after` | `vulnerable_signal` | `no_vulnerable_signal` | `error` |
+
+A timeout is always `timeout`. A run that cannot start because of a runner
+failure is recorded as `error`. A Docker exit code matching neither
+expectation is an `error` outcome.
+
+`verifier.Evaluate` applies these rules in order:
+
+1. **`needs_information`** — no before runs, the number of runs does not equal
+   `runs_per_phase`, or a patch was requested without the required number of
+   after runs. Nothing is inferred or skipped.
+2. **`inconclusive`** — any before run is `timeout`, `error` or unknown, or
+   before runs conflict (`vulnerable_signal` and `no_vulnerable_signal` both
+   observed). A mixture is never rounded up to reproduced.
+3. **`reproduced`** — every before run is `vulnerable_signal`. If a patch was
+   requested, `patch_check` is present: it passes only if every after run is
+   `no_vulnerable_signal` with consistent phase labels. If the patch does not
+   change the outcome, the verdict stays `reproduced` and
+   `patch_check.passed` is **false**; a patch is never marked passed unless the
+   vulnerable behavior was reproduced before and absent after.
+4. **`not_reproduced`** — every before run is `no_vulnerable_signal`. If a
+   patch was requested, `patch_check` is evaluated and **never passed**,
+   because no reproduced behavior existed for the patch to remove.
+
+`not_reproduced` means “not observed under these conditions,” not “false.”
+Every bundle carries mandatory limitations; not_reproduced bundles state this
+explicitly. No auto-close, public accusation or reporter scoring exists.
+
+`patch-check` is the same engine but requires `subject.head_commit`; the exit
+code still follows the verdict. A failed patch check is reported in
+`bundle.json` (`patch_check.passed: false`) and in the Markdown summary rather
+than as a separate exit code.
+
+## Evidence bundle and signing
+
+The contract is [evidence-bundle.schema.json](../schemas/evidence-bundle.schema.json)
+version 0.1.0; [the example](../examples/evidence-bundle.example.json) is a
+sealed bundle that passes the embedded schema and bundle-ID verification.
+
+- `bundle_id` is SHA-256 over canonical JSON of the bundle with exactly
+  `bundle_id`, `signature`, `created_at`, and each run's `duration_ms` and
+  `started_at` removed. Everything else is covered, including outcomes, exit
+  codes, log hashes/excerpts, artifacts, limitations, environment, recipe and
+  patch check. Reruns with the same inputs and same observed outcomes/logs get
+  the same ID despite different wall-clock times and durations.
+- Canonical JSON sorts object keys, uses no insignificant whitespace, preserves
+  integer tokens, and disables HTML escaping. Go's escaping of U+2028/U+2029 is
+  the one documented difference from strict RFC 8785; it is stable across
+  sign/verify.
+- An Ed25519 signature covers the canonical full bundle with only `signature`
+  omitted. It therefore binds `bundle_id`, timestamps and run durations too.
+  `key_id` (SHA-256 of the raw public key) and `signed_at` are signature-block
+  metadata; `key_id` is checked against the supplied key, while `signed_at` is
+  not covered by the signature.
+- A bundle ID is a content identifier, **not** an authenticity proof: anyone
+  can edit an unsigned bundle and recompute it. Authenticity requires a
+  signature verified with a trusted public key.
+- `bundle verify` validates the raw JSON against the embedded schema with
+  format assertions, strict decoding (unknown fields, duplicate keys, trailing
+  data and non-schema spellings rejected), recomputes `bundle_id`, and when
+  `--public-key` is given requires and verifies the signature. Without a key it
+  reports signed content as **signature NOT verified**.
+
+`evidence.Build` writes one bounded log artifact per run (`logs/before-1.log`,
+`logs/after-1.log`, …), redacts recognised secrets before hashing/storing,
+records `log_sha256` and a bounded `log_excerpt`, and marks redacted/truncated
+artifacts. Redaction is best effort, not a guarantee — see the threat model.
+`Built.Write` validates schema and ID, rejects unsafe output paths, writes logs
+and `bundle.md`, and writes `bundle.json` last as the commit point.
+
+## CLI and exit codes
+
+```text
+proofgate verify --report FILE [--repo DIR] [--image REF] [--runs N]
+                [--out DIR] [--config FILE] [--sign-key FILE]
+proofgate patch-check ...          # same flags, subject.head_commit required
+proofgate bundle verify --bundle FILE [--public-key FILE]
+proofgate keygen [--out DIR]
+proofgate version
+```
+
+| Exit code | Meaning |
+|---:|---|
+| 0 | `reproduced` (or a non-verification command succeeded) |
+| 1 | usage, configuration, I/O, signing, Docker or other operational error |
+| 2 | `not_reproduced` |
+| 3 | `needs_information` — incomplete/malformed report, recipe, image or commit; no bundle |
+| 4 | `inconclusive` — timeout, error or conflicting vulnerable-phase runs |
+
+Default output is `<output_dir>/<bundle_id>/` (default
+`.proofgate/runs/<bundle_id>/`) with `bundle.json`, `bundle.md`, and `logs/`.
+`--out DIR` selects an exact directory. `keygen` defaults to `.proofgate/keys/`
+and refuses to overwrite existing keys; private keys are mode `0600`.
+
+Configuration is optional strict YAML (`proofgate.yml`/`proofgate.yaml` in the
+working directory, or `--config`). Keys: `version`, `runs_per_phase`,
+`timeout_seconds`, `memory_mb`, `cpu_millis`, `pids_limit`, `tmpfs_mb`,
+`log_limit_bytes`, `log_excerpt_bytes`, `output_dir`. Unknown keys and
+out-of-range values are rejected. Defaults: 3 runs, 120 s timeout, 512 MiB,
+1 CPU, 128 PIDs, 64 MiB tmpfs, 1 MiB log capture, 4 KiB excerpt.
+
+The tool makes no external calls other than the operator's local Docker CLI;
+there is no telemetry.
+
+## Scope of this slice and deferred work
+
+Implemented and tested at package/CLI level (with an injected fake runner for
+the Docker boundary): PG-101, PG-102, PG-105, PG-106. The Docker runner and
+snapshot workspace (PG-103/PG-104) are implemented and unit-tested, but this
+development host had no Docker daemon, so live-container acceptance and a
+deliberately vulnerable demo (PG-108) remain open. PG-107 (GitHub Action),
+Dockerfile/Compose builds, image pulling, SQLite history, policy gating,
+retention, redaction hardening and optional agent completion are not in this
+slice. See [ROADMAP.md](../ROADMAP.md) for ticket status and acceptance
+criteria.

@@ -1,33 +1,106 @@
 # ProofGate — Workspace
 
-**Working title:** ProofGate (placeholder) · **Status:** Validation stage, no production code yet · **Updated:** 2026-12-15
+**Working title:** ProofGate (placeholder) · **Status:** Early Go MVP development started; Phase 0 validation still open · **Updated:** 2026-12-16
 
 > “No reproducible proof, no triage.”
 
 ProofGate is a vendor-neutral verification gate for AI-found vulnerability reports. It takes an incoming report, runs the claimed reproducer in an isolated environment against the vulnerable and patched revisions, and emits a signed evidence bundle with an explicit verdict. Human triage starts only after that gate.
 
-## Why this workspace exists
-
-AI can now find bugs faster than maintainers and vulnerability programs can validate them. cURL ended its bug bounty after its confirmed-report rate fell below 5%; Google paused part of its open-source VRP; Mozilla needed deterministic checks and a second-agent gate to make a 146-bug AI-assisted Firefox run usable. OpenAI's own dynamic-weird-machine work says the harder problem is no longer finding a bug but knowing whether it is real, what it can do, and how urgently to act.
-
-ProofGate is the independent evidence layer for that problem. It does not discover bugs and does not need frontier-model access to do its core job.
-
 ## Current state
 
-- Idea screen: **rank 1 of 7** (standalone merit; see the [research brief](../../ai-cyber-go-opportunity-brief.md), Sections 4 and 9).
-- Customer validation: not started.
-- Code: not started.
-- Machine-readable contract: draft evidence-bundle schema `0.1.0` and example are in this workspace.
+- **Validation: not complete.** The owner explicitly directed development to start on 2026-12-15, overriding the Phase 0 gate without marking it passed. Interviews, labelled reports, pilot commitments and paid-buyer signals remain open. See [ADR 0001](docs/decisions/0001-owner-override-phase-0.md). The validation gate and kill criteria still apply.
+- **Code: early Go MVP slice exists.** Local git history contains PG-101 (CLI + config), PG-102 (report ingestion), PG-105 (verdict engine) and PG-106 (evidence + Ed25519 signing), plus the Docker sandbox runner and git snapshot workspace for PG-103/PG-104.
+- **Docker boundary: implemented, live container run not yet verified on this host.** The runner and workspace are tested against an injected fake Docker CLI; this development machine has no Docker daemon. Live-container acceptance for PG-103/104, a deliberately vulnerable demo (PG-108), and the GitHub Action (PG-107) remain open. Details are in the [implementation status](ROADMAP.md#implementation-status).
+- **Machine-readable contract:** evidence-bundle schema `0.1.0` and a generated, sealed example bundle with Markdown summary and log artifacts under [`examples/`](examples/README.md).
+- **Repository:** local git only; no remote, no release, no license chosen and no telemetry.
 
-## Read in this order
+## What is implemented
 
-1. [SPEC.md](SPEC.md) — problem, users, scope, requirements, architecture, MVP, metrics, pricing, risks.
-2. [ROADMAP.md](ROADMAP.md) — validation plan, milestones, tickets and acceptance criteria.
-3. [RESEARCH.md](RESEARCH.md) — evidence, sources and open hypotheses.
-4. [AGENTS.md](AGENTS.md) — instructions and non-negotiables for coding/research agents.
-5. [schemas/evidence-bundle.schema.json](schemas/evidence-bundle.schema.json) and [examples/evidence-bundle.example.json](examples/evidence-bundle.example.json).
+| Area | Status |
+|---|---|
+| `proofgate verify`, `patch-check`, `bundle verify`, `keygen`, `version` | Implemented with standard-library CLI and documented exit codes. |
+| Strict YAML config (`proofgate.yml`) | Implemented with safe defaults and rejection of unknown/out-of-range keys. |
+| Report ingestion | Normalized JSON, Markdown, exported GitHub issue payload, exported GitHub advisory payload. No URL fetching; 4 MiB cap; strict metadata. |
+| Recipe normalization | `shell`, `go_test`, `command` argv recipes; runs 1–50; defaults and validation. |
+| Git snapshots | `git archive` of resolved commits into safe, read-only temp snapshots; no working-tree checkout; traversal/link rejection and limits. |
+| Docker sandbox | Ephemeral container, `--network=none`, `--read-only`, non-root `65534:65534`, all caps dropped, no-new-privileges, CPU/memory/PID/tmpfs/log limits, `--pull=never`, fixed container env only, no Docker socket, timeout cleanup. |
+| Verdict engine | Deterministic exit-code classification; `reproduced`, `not_reproduced`, `needs_information`, `inconclusive`; explicit patch-check rules; mandatory limitations. |
+| Evidence bundles | Schema validation against embedded 0.1.0, redacted bounded log artifacts, deterministic `bundle_id`, Ed25519 signing/verification, Markdown summary, safe writes. |
+| Tests | Unit and CLI integration tests with an injected fake runner; shipped example verified by tests. Race/vet/gofmt checks pass locally (see below). |
 
-## First action
+Not yet implemented: GitHub Action (PG-107), live Docker demo/quickstart validation (PG-103/104/108), Dockerfile/Compose builds and image pulling, SQLite history (PG-203/FR-10), policy gate (PG-202/FR-07), retention and full redaction hardening (PG-203/FR-08), optional agent-assisted completion (FR-09). Nothing in this slice generates exploits or tests live systems.
 
-Do not write application code yet. Complete the 15–20 interviews and collect/label 20 real AI-generated reports. The validation gate is in [ROADMAP.md](ROADMAP.md#phase-0--validation-weeks-02). If the gate is passed, build the narrow CLI/sandbox MVP described in the spec.
+## Quickstart
 
+Prerequisites: Go 1.25+, git, a running Docker daemon and the `docker` CLI. The image must already exist locally; ProofGate never pulls.
+
+```sh
+go build -o bin/proofgate ./cmd/proofgate
+go test ./...
+go vet ./...
+
+bin/proofgate verify --help
+bin/proofgate keygen
+bin/proofgate bundle verify --bundle examples/evidence-bundle.example.json
+```
+
+The [quickstart guide](docs/quickstart.md) walks through a synthetic local repository, a signed verification, the generated bundle and verification with the public key. The Docker execution path is the intended real flow; read its status note before treating it as live-tested.
+
+## Commands and exit codes
+
+```text
+proofgate verify --report FILE [--repo DIR] [--image REF] [--runs N]
+                [--out DIR] [--config FILE] [--sign-key FILE]
+proofgate patch-check ...          # same flags; subject.head_commit required
+proofgate bundle verify --bundle FILE [--public-key FILE]
+proofgate keygen [--out DIR]
+proofgate version
+```
+
+| Exit code | Meaning |
+|---:|---|
+| 0 | `reproduced` (or a non-verification command succeeded) |
+| 1 | usage, configuration, I/O, signing, Docker or other operational error |
+| 2 | `not_reproduced` |
+| 3 | `needs_information` — incomplete/malformed report, recipe, image or commit; no bundle written |
+| 4 | `inconclusive` — timeout, error or conflicting vulnerable-phase runs |
+
+`patch-check` follows the verdict exit code; a failed patch check is recorded in `bundle.json` (`patch_check.passed: false`) and the Markdown summary. `verify` with a bad signature key or an unreachable Docker daemon exits `1`.
+
+## Security and honest verdicts
+
+- **No host execution:** report-controlled commands run only through the Docker runner. There is no host-shell fallback. Docker is not a hard security boundary against a targeted kernel/container escape; see the [threat model](docs/threat-model.md).
+- **No network by default:** container network is disabled, images are never pulled automatically, and there is no telemetry or external API call.
+- **No host secrets:** only fixed container environment variables are set; no host env pass-through, Docker socket, or credential mounts.
+- **`not_reproduced` is not “false”:** the verdict and every bundle state the scope and limitations. ProofGate does not auto-close reports or accuse reporters.
+- **Exit codes are the signal in this slice:** the recipe's expected before/after exit codes define the claimed vulnerable signal. The tool does not scrape output for exploit proof. A patch is marked passed only when all before runs show the signal and all after runs are clean.
+- **Signing is optional:** unsigned bundles are valid but have no authenticity. A `bundle_id` is a content identifier, not a signature. Verify signed bundles with a trusted public key. Redaction is best effort; never give live secrets to untrusted code, and treat bundles/logs as sensitive.
+- **Preflight incomplete input does not produce a bundle:** the schema requires a complete subject and recipe, and inventing a run would be misleading. Once runs are attempted, every verdict (including `inconclusive`) is bundled.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| [`cmd/proofgate`](cmd/proofgate/main.go) | CLI entry point. |
+| [`internal/`](internal/) | Go packages for config, ingest, recipe, workspace, sandbox, verifier, evidence, image pinning, model, version and CLI. Architecture: [docs/architecture.md](docs/architecture.md). |
+| [`schemas/`](schemas/evidence-bundle.schema.json) | Evidence-bundle JSON Schema `0.1.0` and its embedded Go package. |
+| [`examples/`](examples/README.md) | Synthetic report fixtures, sealed example bundle, Markdown and logs. |
+| [`docs/`](docs/) | Architecture, threat model, quickstart and decision records. |
+| [`tools/genexample`](tools/genexample/main.go) | Maintenance tool that regenerates the shipped example bundle. |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | CI: race tests, vet, gofmt and CLI help smoke check. |
+| [`ROADMAP.md`](ROADMAP.md) | Validation plan, ticket acceptance criteria and current [implementation status](ROADMAP.md#implementation-status). |
+
+## Read next
+
+1. [docs/quickstart.md](docs/quickstart.md) — run the synthetic flow.
+2. [docs/architecture.md](docs/architecture.md) — components, verdict rules, bundle identity and signing.
+3. [docs/threat-model.md](docs/threat-model.md) — trust boundaries, controls and residual risk.
+4. [SPEC.md](SPEC.md) — product scope and requirements.
+5. [ROADMAP.md](ROADMAP.md) — validation plan, tickets and what remains.
+6. [examples/reports/README.md](examples/reports/README.md) — accepted report encodings.
+7. [AGENTS.md](AGENTS.md) — instructions for coding/research agents.
+8. [schemas/evidence-bundle.schema.json](schemas/evidence-bundle.schema.json) and [examples/evidence-bundle.example.json](examples/evidence-bundle.example.json).
+
+## Validation gate (still open)
+
+The original gate in [ROADMAP.md](ROADMAP.md#phase-0--validation-weeks-02) remains: 15+ interviews (10 maintainers, 3 VDP/bug-bounty, 2 AppSec), 20 labelled real AI-generated reports, 3 maintainer pilot commitments, and 2 paid-buyer signals. None is claimed as complete here. The owner's 2026-12-15 instruction to start development is recorded in [ADR 0001](docs/decisions/0001-owner-override-phase-0.md); the kill/pivot criteria still apply if validation later fails. Public launch, hosted services, pricing and license selection remain deferred.

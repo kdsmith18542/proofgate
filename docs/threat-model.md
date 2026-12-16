@@ -1,0 +1,96 @@
+# ProofGate threat model
+
+**Status:** early development · **Applies to:** Go MVP slice (PG-101–PG-106) · **Updated:** 2026-12-16
+
+ProofGate parses hostile reports and runs untrusted reproducers. This document
+states what the current implementation does about that, what it explicitly
+does not protect against, and what an operator still has to do.
+
+## Assets and actors
+
+| Asset | Why it matters |
+|---|---|
+| The developer/CI host and its credentials | A reproducer must never gain code execution on the host. |
+| Source repositories | A report names a repository and commits; the snapshot is untrusted content. |
+| Reports and logs | May contain false claims, prompt injection, canary secrets or malicious output. |
+| Evidence bundles | Must stay faithful to what happened and be tamper-evident when signed. |
+| Signing private keys | Possession allows signing bundles with the same key identity. |
+
+The report author and the reproducer are **untrusted**. The operator's Docker
+daemon, the host kernel, the `git` binary, the Go toolchain and the Docker image
+the operator chooses to run are **trusted**. A compromised daemon, kernel,
+toolchain or image is outside this model's protection.
+
+Report text is data. It is never passed to a language model in this slice and
+never interpreted as instructions to an agent. There is no LLM in the
+verification path.
+
+## Trust boundaries
+
+```text
+untrusted report file ──parse/strict validate──▶ normalized claim + recipe
+                                                        │
+trusted local git repo ──git archive + safe extract──▶ read-only snapshot
+                                                        │
+operator's Docker daemon ──hardened docker run────────▶ untrusted container
+                                                        │
+                                                       logs (capped, redacted)
+                                                        ▼
+                                              bundle.json / bundle.md
+                                                │ optional Ed25519
+                                                ▼
+                                              signed bundle
+```
+
+The only path that executes report-controlled commands is
+`internal/sandbox`, through `docker run`. Nothing in ingestion, recipes,
+verdict evaluation, evidence building or bundle verification executes a
+reproducer or invokes a shell.
+
+## Controls and threats
+
+| Threat | Current control | Residual risk / limit |
+|---|---|---|
+| Host execution via report/reproducer | Recipes are argv arrays, never shell-interpolated on the host. The host runs only `git` read operations, `docker`, and ProofGate itself. The reproducer is passed after the image/entrypoint to `docker run`. No host fallback runner exists. | A Docker/kernel/container-runtime escape or compromised Docker CLI could still reach the host. Docker is not a hostile-code boundary for a targeted kernel exploit. |
+| Command/argument injection into Docker flags | Image references must be digest-pinned and are validated by `internal/imagepin`; command arguments are separate argv elements; working directories must be clean absolute POSIX paths without traversal or control characters; snapshot paths are generated temp paths. | The Docker daemon still receives full control over its containers by design. A recipe can run any command allowed by the image. |
+| Network exfiltration or fetching | `--network=none`, `--pull=never`, no host environment passed into the container, no Docker socket mounted. The operator must pull the pinned image explicitly. | A malicious image or preloaded network proxy/plugin at the daemon level is trusted; future build/allowlist phases must be explicitly designed and logged. |
+| Secret exposure through container configuration | Container environment is fixed to `HOME`, `GOCACHE`, `GOTMPDIR`, `TMPDIR` and `XDG_CACHE_HOME` under `/tmp`; no `--env-file`, no host env pass-through, no Docker socket, no SSH/cloud credential mounts. | The checked-out snapshot may itself contain committed secrets. A reproducer can print anything readable in the image or snapshot. |
+| Secrets in logs and bundles | Logs are bounded (`log_limit_bytes`, default 1 MiB) and passed through best-effort redaction for common token/key/password patterns before storage; only a bounded excerpt is embedded in `runs[]`. | Redaction is **best effort**, not a guarantee. New secret formats, encoded values, or arbitrary private source content can survive. Do not run against repositories/commits containing live secrets, and treat bundles and logs as sensitive. |
+| Malicious archive / path traversal | Snapshots come from `git archive` of a resolved commit and are extracted by a custom extractor that rejects absolute paths, `..`, symlinks/hardlinks and unsafe entries and enforces file/byte limits. Source working tree is not modified. | Git itself and `.gitattributes` export behaviour are trusted. Symlinks are currently rejected, so some repositories cannot be snapshotted yet. |
+| Report parser exploitation / resource exhaustion | Report files are capped at 4 MiB; JSON/YAML parsing is strict about unknown metadata fields; no shell or eval; no network. YAML is only parsed from a single metadata block. | Parsing is in-process; a parser bug or very large nested structures within the size cap could still consume memory/CPU. |
+| Untrusted command escaping sandbox limits | Per-run wall-clock timeout, memory/swap cap, CPU quota, PID limit, read-only root filesystem, dropped capabilities, `no-new-privileges`, non-root UID 65534, bounded tmpfs, bounded log capture and snapshot, max 50 runs per phase. | Docker resource limits depend on host cgroup configuration. A command can consume its allowed budget. Timeouts kill the client and issue an explicit `docker rm -f`; cleanup failure is surfaced as an error. |
+| Fork bombs / disk filling | `--pids-limit`, memory cap, small `/tmp` tmpfs, read-only root, bounded snapshots and logs. The `/workspace` bind mount is read-only. | The image's own storage and Docker daemon state are outside this guarantee; no image-size limit is enforced. |
+| Flaky, partial or misleading results | Runs are never retried silently; missing or extra runs produce `needs_information`; timeouts/errors/conflicts in the vulnerable phase produce `inconclusive`; a patch is marked passed only when all before runs show the signal and all after runs are clean. Mandatory limitations accompany every bundle. | Exit codes are the signal in this slice. A buggy recipe can produce misleading expected codes; results state scope only. |
+| Report unfairly labelled “false” | `not_reproduced` is scoped wording and limitations explicitly say it does not mean the report is false. No auto-close, public accusation or reporter scoring exists. | Humans can still misuse the wording; docs and the Markdown summary repeat the limitation. |
+| Evidence tampering | Bundles are sealed with a deterministic `bundle_id`; optional Ed25519 signing covers canonical bundle content excluding the signature block; verification checks schema, bundle ID, signature and key ID. Key generation refuses to overwrite files. | Unsigned bundles have no authenticity; anyone can edit content and recompute `bundle_id`. A signed bundle is only as trustworthy as the public key's provenance. `key_id`/`signed_at` are signature-block metadata and are verified/bound only as described in [architecture](architecture.md). |
+| Signing key exposure | Keys are generated locally under a default gitignored path; private key files are written `0600`; no key is logged or included in a bundle. | An operator can copy, commit or leak a key. No HSM, rotation or revocation mechanism exists yet. |
+| Prompt injection in reports/logs | No LLM or agent runs in the core path. Text is parsed structurally or shown as log data. | Optional agent-assisted completion (FR-09/PG-401) is deliberately not implemented. |
+| Supply chain | Small dependency set: `yaml.v3`, `jsonschema/v5` (embedding schema 0.1.0), standard library for Ed25519 and everything else. No Docker SDK, no telemetry, no network client. | Module downloads at build time and container images remain trusted inputs. Pin/review dependencies and images for production use. |
+
+## Operator guidance
+
+- Use a dedicated local/CI host or disposable VM for hostile reports. Docker
+  reduces risk; it is not a hard multi-tenant security boundary.
+- Do not run against a repository/commit that contains live secrets. Treat all
+  bundles, logs and artifacts as sensitive data.
+- Pull the image explicitly and pin it by `sha256` digest. ProofGate never
+  pulls automatically.
+- Protect the signing private key; publish only the public key. Verify signed
+  bundles with a public key obtained through a trusted channel. Without a key,
+  `bundle verify` checks consistency, not authenticity.
+- Review the recipe and expected exit codes before trusting a verdict. This
+  slice uses exit-code expectations, not semantic exploit proofs.
+- Keep Docker, the host kernel and the Go toolchain patched. Future rootless
+  Docker, gVisor or Firecracker work is tracked in PG-402 and is not present yet.
+
+## Explicitly out of scope in this slice
+
+- Multi-tenant hosted execution, untrusted network access, Dockerfile/Compose
+  builds, automatic image pulling, container image provenance/SBOM checks.
+- Kernel/container escape resistance, side-channel isolation, GPU/device
+  access, host filesystem isolation from a compromised daemon.
+- LLM-assisted reproduction, automatic exploitation, live-target scanning,
+  auto-closing reports, reporter reputation.
+- Non-Ed25519 signing backends (cosign/Sigstore) and key rotation/revocation.
+
+See [ROADMAP.md](../ROADMAP.md) for the tickets that cover the deferred work.

@@ -13,6 +13,25 @@
 | Phase 2 — Private beta | Weeks 7–8 | Test with real maintainers | 5 active partners; time-saved and false-verdict data collected |
 | Phase 3 — Launch and paid pilots | Weeks 9–12 | Open-source launch and first revenue | 30 repos enabled, 250 reports processed, 2 paid pilots or 1 platform pilot |
 
+## Implementation status
+
+_As of 2026-12-16. This tracks early development under the owner override in [ADR 0001](docs/decisions/0001-owner-override-phase-0.md); it does not mark Phase 0 complete._
+
+| Ticket | Status | Evidence / remaining work |
+|---|---|---|
+| PG-101 — CLI skeleton and config | **Done** | `proofgate verify`, `patch-check`, `bundle verify`, `keygen`, `version`; strict YAML config; documented exit codes; no telemetry. `verify --help` documents inputs. Build, vet, `gofmt` and `go test -race ./...` are clean locally. |
+| PG-102 — Report ingestion | **Done** | Normalized JSON, Markdown, exported GitHub issue payload and exported GitHub advisory payload adapters with strict validation and raw-byte hashing. Four synthetic fixtures normalize to the same claim/subject/recipe; malformed input fails with actionable `needs_information` errors. No network fetch. |
+| PG-103 — Docker sandbox runner | **In progress — live acceptance pending** | Docker CLI runner with digest-pinned image, no network, read-only rootfs, non-root UID, dropped caps, no-new-privileges, CPU/memory/PID/tmpfs limits, fixed env, bounded logs and timeout cleanup; unit-tested with an injected fake Docker CLI. This host had no Docker daemon, so the live-container test ("network blocked, secrets absent, cleanup after success/failure") has **not** been verified end to end. Dockerfile/Compose builds are not implemented; only prebuilt digest-pinned images are accepted. |
+| PG-104 — Recipe execution and runs | **In progress — demo pending** | Shell/command argv recipes and `go_test` default command; runs 1–50 per phase; timeouts, captured exit codes, durations and bounded redacted logs; runner errors recorded as `error` runs. Fake-runner tests cover exits and timeouts. The live demo repo for passing/failing/timeout outcomes (PG-108) is not built yet. |
+| PG-105 — Verdict engine | **Done** | Pure, deterministic classification and evaluation; table-driven tests for all verdicts, patch pass/fail, conflicts, timeouts, errors, missing/extra runs and run-count mismatches. A patch is never passed when the before phase was not reproduced or the outcome did not change. Mandatory limitations tested. |
+| PG-106 — Evidence bundle and signing | **Done** | Schema 0.1.0 validation against embedded schema; deterministic `bundle_id` (stable across timing, sensitive to recorded observations); Ed25519 sign/verify with tamper tests; redacted bounded logs; Markdown summary; safe writes. Example bundle and Markdown are generated and verified by tests. Cosign/Sigstore is not implemented; `ed25519` only. |
+| PG-107 — GitHub Action | **Not started** | Composite/action wrapper, artifact upload, opt-in comment and label/manual trigger workflow are deferred. |
+| PG-108 — Fixtures and docs | **In progress** | Report fixtures, sealed example bundle, quickstart, architecture, threat model and roadmap status exist. A deliberately vulnerable demo project that runs live on a clean machine in under 15 minutes is still missing; the Docker path in the quickstart has not been executed live on this host. |
+
+**Checks run locally (2026-12-16):** `go test -race ./...`, `go vet ./...`, `gofmt -l .` and `go run ./cmd/proofgate verify --help` are clean after installing a local Go 1.27.5 toolchain and a portable C compiler for `-race`. This does not replace CI and does not verify Docker behavior.
+
+**Immediate next steps:** run the [quickstart](docs/quickstart.md) on a Docker host and fix any discrepancies; add a deliberately vulnerable demo (PG-108); add the GitHub Action (PG-107); then implement policy gating, history/retention and further hardening (PG-202/PG-203).
+
 ## Phase 0 — Validation (weeks 0–2)
 
 ### PG-001 — Interview kit and 15 interviews

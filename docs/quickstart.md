@@ -1,0 +1,230 @@
+# Quickstart
+
+This walks through one synthetic verification end to end with the real CLI and
+the Docker runner. It uses a tiny local git repository and a locally available
+`alpine` image; no live vulnerability or third-party system is tested.
+
+> **Verification status of this slice:** the CLI, ingestion, verdict, evidence
+> and signing paths are covered by automated tests. The Docker runner and
+> snapshot workspace are covered by unit tests with an injected fake Docker
+> command, but the development host had no Docker daemon, so the exact
+> container steps below have not been run live here. If Docker is unavailable,
+> `proofgate verify` exits `1` with a clear error. See
+> [ROADMAP.md](../ROADMAP.md#implementation-status).
+
+## Prerequisites
+
+- Go 1.25 or newer (`go.mod` targets `go 1.25.0`; built here with Go 1.27.5).
+- Git on `PATH`.
+- A running Docker daemon and the `docker` CLI on `PATH`.
+- An image that already exists locally. ProofGate **never pulls**; pull it
+  yourself if needed.
+
+Build and run the checks:
+
+```text
+go build -o bin/proofgate ./cmd/proofgate
+go test ./...
+go vet ./...
+```
+
+On Windows the binary is `bin\proofgate.exe`; use it wherever `proofgate`
+appears below.
+
+## 1. Generate a signing key
+
+```text
+proofgate keygen
+```
+
+This writes `.proofgate/keys/ed25519-private.pem` (mode `0600`) and
+`.proofgate/keys/ed25519-public.pem`. `.proofgate/` is gitignored. Keep the
+private key secret. The tool refuses to overwrite existing keys. Use
+`--out DIR` to choose another directory.
+
+## 2. Prepare a tiny local repository
+
+These commands create a deliberately simple demonstration, not a real
+vulnerability. The script exits `1` on the base commit and `0` after the
+"fix" commit, which is the fails-before/passes-after contract.
+
+```sh
+DEMO="$(mktemp -d)"
+cd "$DEMO"
+git init -b main
+git config user.name "ProofGate Demo"
+git config user.email "demo@example.invalid"
+mkdir repro
+cat > repro/run.sh <<'EOF'
+#!/bin/sh
+if grep -q "patched" value.txt; then
+  echo "PASS: patched input accepted"
+  exit 0
+fi
+echo "claimed signal: unpatched input was accepted"
+exit 1
+EOF
+chmod +x repro/run.sh
+echo "unpatched" > value.txt
+git add -A
+git commit -m "base"
+BASE="$(git rev-parse HEAD)"
+echo "patched" > value.txt
+git commit -am "candidate patch"
+PATCH="$(git rev-parse HEAD)"
+echo "base=$BASE patch=$PATCH"
+cd -
+```
+
+The container sees the commit tree read-only at `/workspace`, so the script
+must not need to write inside `/workspace`; `/tmp` is a writable bounded tmpfs.
+
+## 3. Choose a digest-pinned local image
+
+The image must provide `/bin/sh`. If `alpine:3.20` is not present locally,
+pull it explicitly (this is the operator's network action, not ProofGate's):
+
+```sh
+docker pull alpine:3.20
+IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' alpine:3.20)"
+echo "$IMAGE"
+```
+
+`$IMAGE` looks like `alpine@sha256:<64 hex>`. Pass it as `--image`; only
+digest-pinned references are accepted. ProofGate passes `--pull=never`, so a
+missing local image fails with a clear error rather than silently fetching
+content.
+
+## 4. Write a report
+
+Create `report.json` in the original directory (replace `<BASE>` and `<PATCH>`
+with the values printed above; `base_image` can be omitted when `--image` is
+passed):
+
+```json
+{
+  "report_version": 1,
+  "claim": {
+    "summary": "Demo: unpatched input causes the reproducer to exit with the vulnerable signal.",
+    "source": "manual"
+  },
+  "subject": {
+    "repo": "local/proofgate-demo",
+    "base_commit": "<BASE>",
+    "head_commit": "<PATCH>"
+  },
+  "recipe": {
+    "type": "shell",
+    "command": ["sh", "./repro/run.sh"],
+    "runs_per_phase": 3
+  }
+}
+```
+
+`head_commit` is optional for `verify`; when present, the after phase runs
+against it. `patch-check` requires it. Omit `head_commit` to run only the
+vulnerable phase. See [report formats](../examples/reports/README.md) for field
+rules, Markdown/GitHub report encodings and defaults.
+
+## 5. Verify and sign
+
+```sh
+proofgate verify \
+  --report report.json \
+  --repo "$DEMO" \
+  --image "$IMAGE" \
+  --out out \
+  --sign-key .proofgate/keys/ed25519-private.pem
+echo "exit: $?"
+```
+
+For the synthetic setup expect exit code `0`, verdict `reproduced`, six runs
+(three before with exit `1`, three after with exit `0`), and
+`patch_check.passed: true`. The command writes:
+
+```text
+out/
+  bundle.json
+  bundle.md
+  logs/before-1.log ... logs/after-3.log
+```
+
+`out/bundle.md` is also printed to stdout with a short explanation of the
+verdict. To run only the patch gate, use `proofgate patch-check` with the same
+flags and a report that has `head_commit`.
+
+## 6. Verify the evidence bundle
+
+```sh
+proofgate bundle verify \
+  --bundle out/bundle.json \
+  --public-key .proofgate/keys/ed25519-public.pem
+```
+
+Expect `Consistency: schema valid, bundle_id matches contents` and
+`Signature: VERIFIED (Ed25519, key id ...)`, exit `0`.
+
+Without `--public-key`, `bundle verify` checks the schema and `bundle_id` only.
+If the bundle is signed it prints a warning that the signature was **not**
+verified. A `bundle_id` is a content identifier, not authenticity: anyone can
+edit an unsigned bundle and recompute it. Authenticity requires a trusted
+public key.
+
+The example bundle shipped in [`examples/`](../examples/README.md) can be
+checked without Docker:
+
+```text
+proofgate bundle verify --bundle examples/evidence-bundle.example.json
+```
+
+## Exit codes
+
+| Code | Meaning |
+|---:|---|
+| 0 | `reproduced` (or non-verification command succeeded) |
+| 1 | usage, config, I/O, signing, Docker or other operational error |
+| 2 | `not_reproduced` |
+| 3 | `needs_information` — incomplete/malformed report, recipe, image or commit; no bundle |
+| 4 | `inconclusive` — timeout, error or conflicting vulnerable-phase runs |
+
+`patch-check` uses the same codes. A patch that does not pass is recorded in
+`patch_check.passed: false`; it does not get a separate exit code.
+
+## Configuration
+
+ProofGate reads `proofgate.yml` (or `proofgate.yaml`) in the working directory
+if present, or `--config FILE`. Unknown keys are rejected. Defaults:
+
+```yaml
+version: 1
+runs_per_phase: 3
+timeout_seconds: 120
+memory_mb: 512
+cpu_millis: 1000
+pids_limit: 128
+tmpfs_mb: 64
+log_limit_bytes: 1048576
+log_excerpt_bytes: 4096
+output_dir: .proofgate/runs
+```
+
+`--runs N` overrides the report and config. Without `--out`, a bundle is
+written under `<output_dir>/<bundle_id>/`. A run that exceeds
+`timeout_seconds` is recorded as `timeout`; timeouts, errors or conflicting
+before runs yield `inconclusive`. `--image` overrides `subject.base_image`.
+
+## Common problems
+
+| Symptom | What to check |
+|---|---|
+| `Docker runner is not available` / exit 1 | Is the Docker daemon running and `docker` on `PATH`? |
+| Docker exit 125 / image error | The image is not local or the reference is wrong. Pull it explicitly and use its `@sha256:` digest. ProofGate never pulls. |
+| `needs_information: ... base_commit ... not found` | The commit must exist in the `--repo` git repository. Short hashes (7+ hex) are resolved there. |
+| `needs_information: no pinned container image` | Set `subject.base_image` or pass `--image repo@sha256:<64 hex>`. |
+| `unsafe archive: ... symlink ...` | The selected commit contains a symlink; this slice rejects symlinks when snapshotting. |
+| `inconclusive` with `timeout` runs | Raise `timeout_seconds` only after checking that the recipe is not hanging; review `runs[]` and logs. |
+| `Patch check did not pass` | The after runs still showed the signal, were inconsistent/timed out, or the before phase never reproduced the signal. See `patch_check.note`. |
+
+For the security model and remaining risks, read
+[threat-model.md](threat-model.md). For internals, see
+[architecture.md](architecture.md).
