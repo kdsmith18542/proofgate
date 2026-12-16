@@ -2,15 +2,18 @@
 
 This walks through one synthetic verification end to end with the real CLI and
 the Docker runner. It uses a tiny local git repository and a locally available
-`alpine` image; no live vulnerability or third-party system is tested.
+`alpine` image; no live vulnerability or third-party system is tested. An
+[automated demo](../examples/demo/README.md) runs the whole flow in one command;
+the manual walkthrough below explains each step.
 
 > **Verification status of this slice:** the CLI, ingestion, verdict, evidence
 > and signing paths are covered by automated tests. The Docker runner and
 > snapshot workspace are covered by unit tests with an injected fake Docker
 > command and by a live GitHub Actions job (`Docker live checks`, Docker
 > 29.4.2, digest-pinned `alpine`) exercising isolation, network blocking, fixed
-> environment, timeout cleanup, signed patch verification, `not_reproduced`
-> and `inconclusive` paths. The current Windows 10 1909 host cannot run Docker
+> environment, timeout cleanup, signed patch verification, `not_reproduced`,
+> `inconclusive` paths and the deliberately vulnerable demo below. The current
+> Windows 10 1909 host cannot run Docker
 > Desktop without an OS update and elevation, so the exact commands below were
 > not run on this host; use a supported Docker host or CI. If Docker is
 > unavailable, `proofgate verify` exits `1` with a clear error. See
@@ -48,6 +51,29 @@ Run the packages serially (`-p 1`): the cleanup assertions inspect containers
 labelled `proofgate.managed=true`, so parallel packages could see each other's
 in-flight containers. Without `PROOFGATE_LIVE_IMAGE`, these tests skip and the
 normal unit suite runs offline with the fake Docker command.
+
+## Automated demo (fastest path)
+
+On a Docker-capable host, from the repository root:
+
+```sh
+./examples/demo/run-demo.sh
+```
+
+It builds ProofGate, creates a synthetic two-commit repository where a
+deliberately buggy checkout accepts a negative quantity and a candidate patch
+rejects it, writes a report with the real commit IDs, generates an Ed25519 key,
+runs a signed `proofgate verify` (2 runs per phase), and verifies the resulting
+bundle with the public key. It exits `0` only if the verdict is `reproduced`,
+the patch check passed, the before/after logs show the expected behavior, and
+the signature verifies.
+
+The script uses an existing digest-pinned image when
+`PROOFGATE_DEMO_IMAGE=alpine@sha256:...` is set; otherwise it explicitly pulls
+`alpine:3.20` to resolve its digest. ProofGate itself never pulls. The GitHub
+Actions Docker live-checks job runs this script on a clean `ubuntu-latest`
+runner. See [the demo README](../examples/demo/README.md) for the synthetic
+defect and files.
 
 ## 1. Generate a signing key
 

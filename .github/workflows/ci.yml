@@ -52,3 +52,5 @@ jobs:
           echo "PROOFGATE_LIVE_IMAGE=$image" >> "$GITHUB_ENV"
       - name: Run live Docker sandbox and CLI tests
         run: go test -p 1 -v ./internal/sandbox ./internal/cli -run 'TestLive' -timeout 8m
+      - name: Run deliberately vulnerable quickstart demo
+        run: PROOFGATE_DEMO_IMAGE="$PROOFGATE_LIVE_IMAGE" ./examples/demo/run-demo.sh
