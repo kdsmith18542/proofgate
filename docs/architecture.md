@@ -23,6 +23,8 @@ host execution of the reproducer**.
 | `internal/sandbox` | Hardened Docker CLI runner, fixed container environment, limits, bounded logs, cleanup. |
 | `internal/verifier` | Pure, deterministic exit-code classification, verdict rules, patch-check rules and mandatory limitations. |
 | `internal/evidence` | Bundle construction, redaction, artifacts, canonicalization, bundle ID, Ed25519 signing/verification, JSON Schema validation, Markdown rendering, safe writes. |
+| `internal/policy` | Strict versioned policy YAML, fail-closed verdict routing, labels and non-accusatory follow-up messages. |
+| `internal/history` | Local SQLite verification metadata store, filtered queries and row-only retention. |
 | `internal/model` | Shared domain types that mirror evidence-bundle schema 0.1.0. |
 | `internal/imagepin` | Digest-pinned image reference validation. |
 | `internal/version` | Build identity for `--version` and `generator`. |
@@ -209,9 +211,16 @@ proofgate verify --report FILE [--repo DIR] [--image REF] [--runs N]
                 [--out DIR] [--config FILE] [--sign-key FILE]
 proofgate patch-check ...          # same flags, subject.head_commit required
 proofgate bundle verify --bundle FILE [--public-key FILE]
+proofgate policy validate|evaluate ...
+proofgate history [list|show|prune] ...
 proofgate keygen [--out DIR]
 proofgate version
 ```
+
+`verify` and `patch-check` also accept `--no-history`. `policy` and `history`
+commands use exit 0 for a valid query/validation and exit 1 for usage, invalid
+policy/bundle or database errors; they do not change the verification exit
+codes above.
 
 | Exit code | Meaning |
 |---:|---|
@@ -224,22 +233,26 @@ proofgate version
 Default output is `<output_dir>/<bundle_id>/` (default
 `.proofgate/runs/<bundle_id>/`) with `bundle.json`, `bundle.md`, and `logs/`.
 `--out DIR` selects an exact directory. `keygen` defaults to `.proofgate/keys/`
-and refuses to overwrite existing keys; private keys are mode `0600`.
+and refuses to overwrite existing keys; private keys are mode `0600`. Completed
+verifications are recorded in `.proofgate/history.db` unless `--no-history` or
+`history_path: ""` is set; history stores metadata only.
 
 Configuration is optional strict YAML (`proofgate.yml`/`proofgate.yaml` in the
 working directory, or `--config`). Keys: `version`, `runs_per_phase`,
 `timeout_seconds`, `memory_mb`, `cpu_millis`, `pids_limit`, `tmpfs_mb`,
-`log_limit_bytes`, `log_excerpt_bytes`, `output_dir`. Unknown keys and
-out-of-range values are rejected. Defaults: 3 runs, 120 s timeout, 512 MiB,
-1 CPU, 128 PIDs, 64 MiB tmpfs, 1 MiB log capture, 4 KiB excerpt.
+`log_limit_bytes`, `log_excerpt_bytes`, `output_dir`, `history_path`,
+`retention_days`. Unknown keys and out-of-range values are rejected. Defaults:
+3 runs, 120 s timeout, 512 MiB, 1 CPU, 128 PIDs, 64 MiB tmpfs, 1 MiB log
+capture, 4 KiB excerpt, `.proofgate/history.db`, 90-day row retention.
 
 The tool makes no external calls other than the operator's local Docker CLI;
 there is no telemetry.
 
 ## Scope of this slice and deferred work
 
-Phase 1 P0 is implemented and tested: PG-101, PG-102, PG-103, PG-104, PG-105,
-PG-106, PG-107 and PG-108. The Docker runner and snapshot workspace are
+Phase 1 P0 and the policy/history P1 tickets are implemented and tested:
+PG-101, PG-102, PG-103, PG-104, PG-105, PG-106, PG-107, PG-108, PG-202 and
+PG-203. The Docker runner and snapshot workspace are
 unit-tested with an injected fake Docker CLI and live-tested by the GitHub
 Actions **Docker live checks** job on Ubuntu (Docker 29.4.2, digest-pinned
 `alpine`): isolation, network blocking, fixed environment, timeout cleanup,
@@ -247,9 +260,12 @@ signed patch verification, `not_reproduced` and `inconclusive` paths all
 passed, and the same job runs the deliberately vulnerable quickstart demo.
 The composite GitHub Action was exercised live by manual dispatch (artifact,
 no comment by default) and by an issue-label trigger (artifact plus opt-in
-comment); see [github-action.md](github-action.md). The current Windows host
-cannot run Docker Desktop, so local live runs are unavailable. Dockerfile/
-Compose builds, image pulling, SQLite history, policy gating and reporter
-follow-up, retention, redaction hardening, cosign/Sigstore, hosted services and
-optional agent completion are not in this slice. See
+comment); see [github-action.md](github-action.md). Policy routing was
+exercised live for a reproduced issue (triage label) and a missing-evidence
+issue (follow-up label + comment, no bundle); see [policy.md](policy.md).
+Local SQLite history, metadata-only queries and row-only retention are
+described in [history.md](history.md). The current Windows host cannot run
+Docker Desktop, so local live runs are unavailable. Dockerfile/Compose builds,
+image pulling, broader redaction hardening, cosign/Sigstore, hosted services
+and optional agent completion are not in this slice. See
 [ROADMAP.md](../ROADMAP.md) for ticket status and acceptance criteria.

@@ -2,8 +2,10 @@
 
 The root [`action.yml`](../action.yml) is a composite GitHub Action that runs
 `proofgate verify`, uploads the complete evidence directory as an artifact, and
-optionally posts the rendered `bundle.md` as an issue or pull-request comment.
-**Commenting is off by default and must be explicitly enabled.**
+optionally routes the issue through a declarative policy (labels and a
+non-accusatory follow-up) and/or posts the rendered `bundle.md` as an issue or
+pull-request comment. **Bundle commenting is off by default; policy routing is
+opt-in by supplying `policy`.**
 
 This is the PG-107 implementation. It is demonstrated live by
 [`.github/workflows/proofgate-demo.yml`](../.github/workflows/proofgate-demo.yml)
@@ -22,11 +24,13 @@ again, uploads the artifact and posts the opt-in comment.
   previous step.
 - `jq`, `gh` and `bash` are available on GitHub-hosted Ubuntu runners. The
   action builds its own `proofgate` binary from the action repository with
-  Go 1.25.x.
+  Go 1.26.x.
 - Permissions: `contents: read`; add `issues: write` for issue comments (or
-  `pull-requests: write` for PR comments) and for fetching an event issue. If
-  you enable signing, the private key must be available to the job (normally a
-  secret written to a file) and must never be printed or committed.
+  `pull-requests: write` for PR comments), fetching an event issue, and applying
+  policy labels/follow-ups. Labels referenced by a policy must already exist in
+  the repository (or be created by a setup step). If you enable signing, the
+  private key must be available to the job (normally a secret written to a file)
+  and must never be printed or committed.
 
 While this repository is private, only workflows with access to it can
 reference the action. Public use requires making the repository public or
@@ -50,11 +54,15 @@ otherwise granting access.
 | `artifact-name` | `'proofgate-evidence'` | Uploaded artifact name. Override when one workflow runs multiple verifications. |
 | `retention-days` | `'7'` | Artifact retention in days. |
 | `fail-on-not-reproduced` | `'false'` | When `true`, fail the action on `not_reproduced`. |
+| `policy` | `''` | Optional YAML policy path. Supplying it is explicit opt-in routing: apply policy labels and, for `follow_up`, post the policy message. Requires an issue/PR number. See [policy.md](policy.md). |
 
 For an issue label event, `event-issue: true` reads the issue payload, including
 its title/body/URL, and expects a `proofgate` metadata block in the issue body
 (see [report formats](../examples/reports/README.md)). The ProofGate action
-never comments by itself unless `comment` is `true`.
+never posts `bundle.md` unless `comment` is `true`. Supplying `policy` is a
+separate, explicit opt-in: it applies policy labels and, when the policy action
+is `follow_up`, posts the policy's follow-up message. Both comments can be
+enabled at once (one `bundle.md`, one policy follow-up).
 
 ## Outputs
 
@@ -66,6 +74,9 @@ never comments by itself unless `comment` is `true`.
 | `summary-path` | Absolute path to `bundle.md` when a bundle exists |
 | `artifact-url` | URL of the uploaded evidence artifact |
 | `comment-posted` | `'true'` only when the opt-in comment was posted |
+| `policy-action` | `triage`, `follow_up` or `manual_review` when a policy was evaluated |
+| `policy-labels` | JSON array of labels selected by the policy |
+| `policy-comment-posted` | `'true'` only when the policy follow-up was posted |
 
 ## Result semantics
 
@@ -75,14 +86,39 @@ The action separates “verification ran and produced evidence” from policy:
   a bundle, upload the artifact and succeed by default. Use the `verdict` /
   `exit-code` outputs or `fail-on-not-reproduced: true` for stricter gating.
 - Exit 3 (`needs_information`) and exit 1 (operational error) produce no bundle;
-  the action fails so the missing evidence is visible. Review the job log and
-  the report/recipe/image configuration.
+  without policy routing the action fails so the missing evidence is visible.
+  The `verdict` output is still `needs_information` for exit 3, and `policy`
+  routing (when supplied and an issue number is present) applies the
+  `needs_information` rule and follow-up message, then finishes successfully
+  without an artifact. Exit 1 is never policy-routed.
 - `not_reproduced` is **not** “false” and never triggers auto-closing or public
   accusation. The bundle and comment carry the scope limitations.
 - Artifact upload and the optional comment happen only after the bundle passes
   schema/bundle-ID consistency verification.
 - A `not_reproduced` or `inconclusive` verdict does not mark a patch as passed.
   Patch state is in `bundle.json` (`patch_check.passed`).
+
+## Policy routing
+
+Supplying `policy: path/to/policy.yml` enables the P1 policy gate on the
+resulting issue/PR. The policy maps every verdict to `triage`, `follow_up` or
+`manual_review`, with labels and a non-accusatory follow-up message for
+`follow_up`. Unknown fields/verdicts/actions fail closed; evaluation of an
+unrecognized verdict or an invalid/tampered bundle fails the action before any
+labels or comments are applied.
+
+Typical outcomes with [examples/policy.yml](../examples/policy.yml):
+
+| Verdict | Policy action | Labels | Policy comment |
+|---|---|---|---|
+| `reproduced` | `triage` | `proofgate:triaged` | none |
+| `needs_information` | `follow_up` | `proofgate:needs-evidence` | evidence request |
+| `not_reproduced` | `follow_up` | `proofgate:needs-evidence` | evidence request (with scope disclaimer) |
+| `inconclusive` | `manual_review` | `proofgate:inconclusive` | none |
+
+The policy CLI (`proofgate policy validate|evaluate`) can be used separately
+without GitHub; see [policy.md](policy.md). A policy never closes reports,
+never calls a report false, and never auto-accuses a reporter.
 
 ## Caller workflow: label or manual dispatch
 
@@ -189,3 +225,25 @@ the recipe only checks for the presence of an action file.
 
 The action code and demo workflow are part of this repository's history; later
 documentation commits do not change the observed runs.
+
+## Live policy-routing evidence (PG-202)
+
+Policy routing was exercised with
+[`.github/workflows/proofgate-policy-demo.yml`](../.github/workflows/proofgate-policy-demo.yml)
+and [examples/policy.yml](../examples/policy.yml):
+
+- **Reproduced report:** issue #1, label `proofgate:policy-check` triggered run
+  [`49729179799`](https://github.com/kdsmith18542/proofgate/actions/runs/49729179799).
+  It evaluated `verdict=reproduced` with `action=triage`, `labels=["proofgate:triaged"]`,
+  uploaded the artifact, applied `proofgate:triaged`, and did not post a policy
+  follow-up or new comment.
+- **Missing evidence:** synthetic issue #2 has no recipe, so verification
+  returned exit 3 and produced no bundle. Label trigger run
+  [`49729183838`](https://github.com/kdsmith18542/proofgate/actions/runs/49729183838)
+  evaluated `needs_information` with `action=follow_up`, applied
+  `proofgate:needs-evidence`, posted non-accusatory
+  [comment 7760709847](https://github.com/kdsmith18542/proofgate/issues/2#issuecomment-7760709847),
+  uploaded **no** artifact, and completed successfully because policy handled
+  the result.
+- **CI:** run [`49729142297`](https://github.com/kdsmith18542/proofgate/actions/runs/49729142297)
+  passed Go checks and live Docker checks for the policy commit.

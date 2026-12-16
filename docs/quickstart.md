@@ -22,7 +22,7 @@ the manual walkthrough below explains each step.
 
 ## Prerequisites
 
-- Go 1.25 or newer (`go.mod` targets `go 1.25.0`; built here with Go 1.27.5).
+- Go 1.26 or newer (`go.mod` targets `go 1.26.0`; built here with Go 1.27.5).
 - Git on `PATH`.
 - A running Docker daemon and the `docker` CLI on `PATH`.
 - An image that already exists locally. ProofGate **never pulls**; pull it
@@ -250,12 +250,44 @@ tmpfs_mb: 64
 log_limit_bytes: 1048576
 log_excerpt_bytes: 4096
 output_dir: .proofgate/runs
+history_path: .proofgate/history.db
+retention_days: 90
 ```
 
 `--runs N` overrides the report and config. Without `--out`, a bundle is
 written under `<output_dir>/<bundle_id>/`. A run that exceeds
 `timeout_seconds` is recorded as `timeout`; timeouts, errors or conflicting
 before runs yield `inconclusive`. `--image` overrides `subject.base_image`.
+`history_path: ""` or `--no-history` disables local history; `retention_days: 0`
+keeps rows forever (default 90 prunes old history rows only, not bundle files).
+
+## Policy and history
+
+Every completed verification is recorded in local SQLite history unless
+disabled. Query it with:
+
+```sh
+proofgate history
+proofgate history list --repo example.invalid/proofgate-demo --json
+proofgate history show 1
+proofgate history prune --older-than-days 30
+```
+
+See [history.md](history.md) for all filters, the metadata-only contents,
+privacy notes and retention behavior.
+
+The optional policy gate is declarative and fail-closed. Validate or evaluate
+the default policy locally:
+
+```sh
+proofgate policy validate --policy examples/policy.yml
+proofgate policy evaluate --policy examples/policy.yml --bundle proofgate-evidence/bundle.json
+proofgate policy evaluate --policy examples/policy.yml --verdict needs_information --format json
+```
+
+In the GitHub Action, supplying `policy: examples/policy.yml` opts into label
+routing and non-accusatory follow-up comments. See [policy.md](policy.md) and
+[github-action.md](github-action.md) for the live routing evidence.
 
 ## Common problems
 

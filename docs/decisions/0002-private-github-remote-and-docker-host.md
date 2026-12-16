@@ -74,6 +74,9 @@ an artifact and left issue comments at zero, then a label-triggered run
 comment on the synthetic issue #1. The deliberately vulnerable checkout demo
 (`examples/demo/run-demo.sh`) built ProofGate, made two real commits, produced
 a signed reproduced bundle and verified it with the public key inside CI run
-`49727981153`. The local Windows 10 1909 host still has no Docker; the
-remaining P1/P2 work is policy gating/reporter follow-up (PG-202), SQLite
-history/retention/redaction hardening (PG-203) and later backlog items.
+`49727981153`. PG-202 (policy gate and reporter follow-up) and PG-203 (SQLite
+history and row retention) were then delivered and live-tested; see
+[`ROADMAP.md`](../../ROADMAP.md#implementation-status) and
+[`docs/policy.md`](../../docs/policy.md), [`docs/history.md`](../../docs/history.md).
+The local Windows 10 1909 host still has no Docker; remaining engineering is
+FR-02 build support/image pulling, hardening and later backlog items.

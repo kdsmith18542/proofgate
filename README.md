@@ -9,9 +9,11 @@ ProofGate is a vendor-neutral verification gate for AI-found vulnerability repor
 ## Current state
 
 - **Validation: not complete.** The owner explicitly directed development to start on 2026-12-15, overriding the Phase 0 gate without marking it passed. Interviews, labelled reports, pilot commitments and paid-buyer signals remain open. See [ADR 0001](docs/decisions/0001-owner-override-phase-0.md). The validation gate and kill criteria still apply.
-- **Phase 1 P0 slice exists.** Local git history contains PG-101 (CLI + config), PG-102 (report ingestion), PG-103 (Docker sandbox), PG-104 (recipe execution), PG-105 (verdict engine), PG-106 (evidence + Ed25519 signing), PG-107 (GitHub Action) and PG-108 (demo + quickstart).
+- **Phase 1 P0 and selected P1 work exists.** Local git history contains PG-101 (CLI + config), PG-102 (report ingestion), PG-103 (Docker sandbox), PG-104 (recipe execution), PG-105 (verdict engine), PG-106 (evidence + Ed25519 signing), PG-107 (GitHub Action), PG-108 (demo + quickstart), PG-202 (policy gate + reporter follow-up) and PG-203 (SQLite history + retention).
 - **Docker boundary: implemented and live-validated in CI.** Unit tests use an injected fake Docker CLI, and the GitHub Actions **Docker live checks** job runs the real sandbox and signed CLI flow on Ubuntu with Docker 29.4.2 and an `alpine` image pinned by digest. It proves network isolation, no host-environment leakage, non-root/read-only isolation, timeout cleanup, `reproduced`/`not_reproduced`/`inconclusive` paths and signature verification. The same job runs the deliberately vulnerable demo end to end.
 - **GitHub Action: live-validated.** The root [action.yml](action.yml) builds ProofGate, verifies a report or fetched issue payload, checks bundle consistency, uploads the evidence artifact, and posts `bundle.md` only when `comment: true`. In the private test repo a manual dispatch produced an artifact with **no comment**; labeling issue #1 `proofgate:verify` ran the action again and posted the opt-in comment. See [docs/github-action.md](docs/github-action.md).
+- **Policy routing: live-validated.** [examples/policy.yml](examples/policy.yml) routes `reproduced` to `proofgate:triaged` and missing evidence to `proofgate:needs-evidence` plus a non-accusatory follow-up. In the private repo, label runs on issue #1/#2 applied the triage label and, for a no-recipe report (exit 3, no bundle), posted only the follow-up comment. Unknown verdicts/fields/actions fail closed. See [docs/policy.md](docs/policy.md).
+- **Local history: SQLite-backed.** Each completed verification records metadata (repo, commits, report fingerprint, bundle ID, verdict, patch outcome, bundle path) in `.proofgate/history.db`; report text, logs and secrets are never stored there. `proofgate history list|show|prune` supports repository/fingerprint/verdict/date queries and row-only retention. See [docs/history.md](docs/history.md).
 - **Machine-readable contract:** evidence-bundle schema `0.1.0` and a generated, sealed example bundle with Markdown summary and log artifacts under [`examples/`](examples/README.md).
 - **Repository and CI:** private GitHub repository at [`kdsmith18542/proofgate`](https://github.com/kdsmith18542/proofgate), `origin/main` pushed, and both GitHub Actions jobs (`Go checks`, `Docker live checks`) pass. Creation and private visibility are recorded in [ADR 0002](docs/decisions/0002-private-github-remote-and-docker-host.md). No release, license or telemetry.
 - **Local Docker host:** native Docker Desktop is not installable on the current Windows 10 build 1909 host without an OS update and an elevated install. No system features were changed; live checks run in GitHub Actions instead. Details are in [ADR 0002](docs/decisions/0002-private-github-remote-and-docker-host.md).
@@ -20,7 +22,7 @@ ProofGate is a vendor-neutral verification gate for AI-found vulnerability repor
 
 | Area | Status |
 |---|---|
-| `proofgate verify`, `patch-check`, `bundle verify`, `keygen`, `version` | Implemented with standard-library CLI and documented exit codes. |
+| `proofgate verify`, `patch-check`, `bundle verify`, `policy validate/evaluate`, `history list/show/prune`, `keygen`, `version` | Implemented with documented exit codes; history adds a pure-Go SQLite driver. |
 | Strict YAML config (`proofgate.yml`) | Implemented with safe defaults and rejection of unknown/out-of-range keys. |
 | Report ingestion | Normalized JSON, Markdown, exported GitHub issue payload, exported GitHub advisory payload. No URL fetching; 4 MiB cap; strict metadata. |
 | Recipe normalization | `shell`, `go_test`, `command` argv recipes; runs 1–50; defaults and validation. |
@@ -28,15 +30,17 @@ ProofGate is a vendor-neutral verification gate for AI-found vulnerability repor
 | Docker sandbox | Ephemeral container, `--network=none`, `--read-only`, non-root `65534:65534`, all caps dropped, no-new-privileges, CPU/memory/PID/tmpfs/log limits, `--pull=never`, fixed container env only, no Docker socket, timeout cleanup. Live-tested in CI. |
 | Verdict engine | Deterministic exit-code classification; `reproduced`, `not_reproduced`, `needs_information`, `inconclusive`; explicit patch-check rules; mandatory limitations. |
 | Evidence bundles | Schema validation against embedded 0.1.0, redacted bounded log artifacts, deterministic `bundle_id`, Ed25519 signing/verification, Markdown summary, safe writes. |
-| GitHub Action | Composite [action.yml](action.yml): report path or fetched issue/PR payload, digest-pinned image input, optional signing/config/runs, bundle consistency check, artifact upload, opt-in comment (off by default), verdict/exit-code outputs. Live-verified via manual dispatch and label trigger. |
+| GitHub Action | Composite [action.yml](action.yml): report path or fetched issue/PR payload, digest-pinned image input, optional signing/config/runs, bundle consistency check, artifact upload, opt-in comment (off by default), optional policy routing (labels + follow-up), verdict/exit-code/policy outputs. Live-verified via manual dispatch and label triggers. |
 | Demo | Synthetic vulnerable checkout + patch + reproducer under [examples/demo](examples/demo/README.md); `run-demo.sh` builds the CLI, makes real commits, signs a verification and verifies the bundle. Runs in CI on a clean Ubuntu runner. |
-| Tests | Unit/CLI integration tests with an injected fake runner, opt-in live Docker tests, shipped-example verification, live GitHub Action demo and GitHub Actions `Go checks` + `Docker live checks`. Race/vet/gofmt checks pass locally (see below). |
+| Policy gate | Strict versioned YAML; explicit routing for all four verdicts; fail-closed validation/evaluation; labels; non-accusatory follow-up messages; CLI validate/evaluate; action label/comment routing including bundle-less `needs_information`. |
+| Local history | SQLite (`modernc.org/sqlite`, no cgo) metadata store; repo/report-fingerprint/verdict/date/limit filters; show; row-only prune; configurable `history_path`/`retention_days`; `--no-history`; failures warn without losing the bundle. |
+| Tests | Unit/CLI integration tests with an injected fake runner, opt-in live Docker tests, policy/history tests, shipped-example verification, live GitHub Action/policy demos and GitHub Actions `Go checks` + `Docker live checks`. Race/vet/gofmt checks pass locally (see below). |
 
-Not yet implemented: policy gate and reporter follow-up (PG-202/FR-07), SQLite history (PG-203/FR-10), retention and full redaction hardening (PG-203/FR-08), Dockerfile/Compose builds and image pulling, optional agent-assisted completion (FR-09), cosign/Sigstore signing, hosted service or platform API. Nothing in this slice generates exploits or tests live systems.
+Not yet implemented: Dockerfile/Compose builds and image pulling (FR-02), broader redaction hardening beyond the tested best-effort patterns, optional agent-assisted completion (FR-09), cosign/Sigstore signing, hosted multi-tenant service or platform API, policy-driven issue state changes beyond labels/comments. Nothing in this slice generates exploits or tests live systems.
 
 ## Quickstart
 
-Prerequisites: Go 1.25+, git, a running Docker daemon and the `docker` CLI. The image must already exist locally; ProofGate never pulls.
+Prerequisites: Go 1.26+, git, a running Docker daemon and the `docker` CLI. The image must already exist locally; ProofGate never pulls.
 
 ```sh
 go build -o bin/proofgate ./cmd/proofgate
@@ -57,6 +61,8 @@ proofgate verify --report FILE [--repo DIR] [--image REF] [--runs N]
                 [--out DIR] [--config FILE] [--sign-key FILE]
 proofgate patch-check ...          # same flags; subject.head_commit required
 proofgate bundle verify --bundle FILE [--public-key FILE]
+proofgate policy validate|evaluate ...
+proofgate history [list|show|prune] ...
 proofgate keygen [--out DIR]
 proofgate version
 ```
@@ -86,28 +92,31 @@ proofgate version
 | Path | Contents |
 |---|---|
 | [`cmd/proofgate`](cmd/proofgate/main.go) | CLI entry point. |
-| [`internal/`](internal/) | Go packages for config, ingest, recipe, workspace, sandbox, verifier, evidence, image pinning, model, version and CLI. Architecture: [docs/architecture.md](docs/architecture.md). |
+| [`internal/`](internal/) | Go packages for config, ingest, recipe, workspace, sandbox, verifier, evidence, policy, history, image pinning, model, version and CLI. Architecture: [docs/architecture.md](docs/architecture.md). |
 | [`schemas/`](schemas/evidence-bundle.schema.json) | Evidence-bundle JSON Schema `0.1.0` and its embedded Go package. |
 | [`examples/`](examples/README.md) | Synthetic report fixtures, sealed example bundle, Markdown and logs. |
 | [`examples/demo/`](examples/demo/README.md) | Deliberately vulnerable synthetic checkout project and automated quickstart demo. |
 | [`action.yml`](action.yml) | Composite GitHub Action (PG-107); usage in [docs/github-action.md](docs/github-action.md). |
-| [`docs/`](docs/) | Architecture, threat model, quickstart and decision records. |
+| [`docs/`](docs/) | Architecture, threat model, quickstart, GitHub Action, policy, history and decision records. |
 | [`tools/genexample`](tools/genexample/main.go) | Maintenance tool that regenerates the shipped example bundle. |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | CI: Go checks plus live Docker sandbox, CLI and quickstart-demo checks. |
 | [`.github/workflows/proofgate-demo.yml`](.github/workflows/proofgate-demo.yml) | Runnable label/manual-dispatch caller of the root action; tested via issue #1. |
+| [`.github/workflows/proofgate-policy-demo.yml`](.github/workflows/proofgate-policy-demo.yml) | Label/manual-dispatch policy-routing demo; tested on issues #1 and #2. |
 | [`ROADMAP.md`](ROADMAP.md) | Validation plan, ticket acceptance criteria and current [implementation status](ROADMAP.md#implementation-status). |
 
 ## Read next
 
 1. [docs/quickstart.md](docs/quickstart.md) — run the automated demo and the synthetic flow.
 2. [docs/github-action.md](docs/github-action.md) — label/manual-dispatch action usage, inputs, outputs and live evidence.
-3. [docs/architecture.md](docs/architecture.md) — components, verdict rules, bundle identity and signing.
-4. [docs/threat-model.md](docs/threat-model.md) — trust boundaries, controls and residual risk.
-5. [SPEC.md](SPEC.md) — product scope and requirements.
-6. [ROADMAP.md](ROADMAP.md) — validation plan, tickets and what remains.
-7. [examples/reports/README.md](examples/reports/README.md) — accepted report encodings.
-8. [AGENTS.md](AGENTS.md) — instructions for coding/research agents.
-9. [schemas/evidence-bundle.schema.json](schemas/evidence-bundle.schema.json) and [examples/evidence-bundle.example.json](examples/evidence-bundle.example.json).
+3. [docs/policy.md](docs/policy.md) — routing model, fail-closed YAML, follow-up wording and live evidence.
+4. [docs/history.md](docs/history.md) — SQLite history queries, privacy, retention and filters.
+5. [docs/architecture.md](docs/architecture.md) — components, verdict rules, bundle identity and signing.
+6. [docs/threat-model.md](docs/threat-model.md) — trust boundaries, controls and residual risk.
+7. [SPEC.md](SPEC.md) — product scope and requirements.
+8. [ROADMAP.md](ROADMAP.md) — validation plan, tickets and what remains.
+9. [examples/reports/README.md](examples/reports/README.md) — accepted report encodings.
+10. [AGENTS.md](AGENTS.md) — instructions for coding/research agents.
+11. [schemas/evidence-bundle.schema.json](schemas/evidence-bundle.schema.json) and [examples/evidence-bundle.example.json](examples/evidence-bundle.example.json).
 
 ## Validation gate (still open)
 
