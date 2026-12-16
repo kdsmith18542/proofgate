@@ -23,13 +23,14 @@ import (
 )
 
 type verifyOptions struct {
-	report  string
-	repo    string
-	image   string
-	out     string
-	config  string
-	signKey string
-	runs    int
+	report    string
+	repo      string
+	image     string
+	out       string
+	config    string
+	signKey   string
+	runs      int
+	noHistory bool
 }
 
 func parseVerifyFlags(command string, args []string, stdout, stderr io.Writer) (verifyOptions, bool, int) {
@@ -48,6 +49,7 @@ func parseVerifyFlags(command string, args []string, stdout, stderr io.Writer) (
 	fs.StringVar(&opts.config, "config", "", "YAML config path")
 	fs.StringVar(&opts.signKey, "sign-key", "", "Ed25519 private key PEM path")
 	fs.IntVar(&opts.runs, "runs", 0, "override runs_per_phase (1-50)")
+	fs.BoolVar(&opts.noHistory, "no-history", false, "do not record local verification history")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return opts, true, ExitOK
@@ -351,6 +353,7 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 	if err := built.Write(outDirAbs); err != nil {
 		return usageError(stderr, "write evidence bundle: %v", err)
 	}
+	historyID, historyPath := recordVerification(ctx, cfg, opts.noHistory, built.Bundle, filepath.Join(outDirAbs, "bundle.json"), deps.now().UTC(), stderr)
 
 	fmt.Fprint(stdout, evidence.RenderMarkdown(built.Bundle))
 	if len(runInputs) > 0 {
@@ -360,5 +363,8 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 		fmt.Fprintf(stdout, "- %s\n", reason)
 	}
 	fmt.Fprintf(stdout, "\nBundle: %s\nSummary: %s\n", filepath.Join(outDirAbs, "bundle.json"), filepath.Join(outDirAbs, "bundle.md"))
+	if historyID > 0 {
+		fmt.Fprintf(stdout, "History: #%d (%s)\n", historyID, historyPath)
+	}
 	return exitForVerdict(outcome.Verdict)
 }

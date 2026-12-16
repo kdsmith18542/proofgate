@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -37,6 +38,8 @@ type Config struct {
 	LogLimitBytes   int    `yaml:"log_limit_bytes"`
 	LogExcerptBytes int    `yaml:"log_excerpt_bytes"`
 	OutputDir       string `yaml:"output_dir"`
+	HistoryPath     string `yaml:"history_path"`
+	RetentionDays   int    `yaml:"retention_days"`
 }
 
 // Default returns the safe baseline configuration.
@@ -52,6 +55,8 @@ func Default() Config {
 		LogLimitBytes:   1 << 20,
 		LogExcerptBytes: 4096,
 		OutputDir:       filepath.Join(".proofgate", "runs"),
+		HistoryPath:     filepath.Join(".proofgate", "history.db"),
+		RetentionDays:   90,
 	}
 }
 
@@ -146,6 +151,10 @@ func (c Config) Validate() error {
 		return fmt.Errorf("config: log_excerpt_bytes must be between 1 and log_limit_bytes (%d), got %d", c.LogLimitBytes, c.LogExcerptBytes)
 	case c.OutputDir == "":
 		return errors.New("config: output_dir must not be empty")
+	case strings.ContainsAny(c.HistoryPath, "\x00\r\n"):
+		return errors.New("config: history_path must not contain NUL or newline characters")
+	case c.RetentionDays < 0 || c.RetentionDays > 3650:
+		return fmt.Errorf("config: retention_days must be between 0 and 3650, got %d", c.RetentionDays)
 	}
 	return nil
 }

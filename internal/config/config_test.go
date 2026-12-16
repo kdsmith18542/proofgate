@@ -18,6 +18,9 @@ func TestDefaultsAreSafe(t *testing.T) {
 	if cfg.PidsLimit <= 0 || cfg.TmpfsMB <= 0 || cfg.LogLimitBytes <= 0 {
 		t.Fatalf("missing finite runtime limits: %+v", cfg)
 	}
+	if cfg.HistoryPath == "" || cfg.RetentionDays != 90 {
+		t.Fatalf("unexpected history defaults: path=%q retention=%d", cfg.HistoryPath, cfg.RetentionDays)
+	}
 }
 
 func TestDecodeOverridesOnlyProvidedFields(t *testing.T) {
@@ -58,6 +61,8 @@ func TestDecodeRejectsUnknownFieldsAndMultipleDocuments(t *testing.T) {
 		"log_limit_bytes: 0\n",
 		"log_excerpt_bytes: 2097152\n",
 		"output_dir: \"\"\n",
+		"retention_days: -1\n",
+		"retention_days: 3651\n",
 		"timeout_seconds: 30\n---\ntimeout_seconds: 60\n",
 		"timeout_seconds: [\n",
 	}
@@ -65,6 +70,23 @@ func TestDecodeRejectsUnknownFieldsAndMultipleDocuments(t *testing.T) {
 		if _, err := Decode([]byte(in)); err == nil {
 			t.Errorf("Decode(%q) succeeded; want error", in)
 		}
+	}
+}
+
+func TestDecodeHistoryOverrides(t *testing.T) {
+	cfg, err := Decode([]byte("history_path: custom/history.sqlite\nretention_days: 0\n"))
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if cfg.HistoryPath != "custom/history.sqlite" || cfg.RetentionDays != 0 {
+		t.Fatalf("history overrides not applied: %+v", cfg)
+	}
+	disabled, err := Decode([]byte("history_path: \"\"\n"))
+	if err != nil {
+		t.Fatalf("Decode disabled history: %v", err)
+	}
+	if disabled.HistoryPath != "" {
+		t.Fatalf("history_path empty should disable history, got %q", disabled.HistoryPath)
 	}
 }
 

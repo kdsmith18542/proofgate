@@ -22,6 +22,7 @@ Usage:
   proofgate patch-check [flags]       same, but require a candidate patch (subject.head_commit)
   proofgate bundle verify [flags]     validate bundle schema, bundle_id and optional Ed25519 signature
   proofgate policy validate|evaluate  check a declarative triage policy or evaluate a verdict/bundle
+  proofgate history list|show|prune   query or prune local SQLite verification history
   proofgate keygen [flags]            generate an Ed25519 signing key pair
   proofgate version                   print version and commit
   proofgate help [command]            show general or command help
@@ -66,11 +67,15 @@ Inputs and flags:
                        proofgate.yaml) when present, otherwise built-in defaults.
   --sign-key FILE      Ed25519 private key in PKCS#8 PEM to sign the bundle.
                        Without it the bundle is sealed and valid but unsigned.
+  --no-history         Do not record this verification in local SQLite history.
+                       History failures are warnings; the bundle stays authoritative.
   -h, --help           Show this help.
 
 Configuration keys (proofgate.yml): version, runs_per_phase, timeout_seconds,
 memory_mb, cpu_millis, pids_limit, tmpfs_mb, log_limit_bytes,
-log_excerpt_bytes, output_dir. Unknown keys are rejected.
+log_excerpt_bytes, output_dir, history_path, retention_days. Unknown keys are rejected.
+Set history_path: "" to disable local history. retention_days prunes history rows
+(default 90; 0 keeps rows); bundle files are not deleted by retention.
 
 %s
 The Docker daemon must be reachable and the image must already exist locally.
@@ -143,6 +148,38 @@ Flags:
 `)
 }
 
+func printHistoryUsage(w io.Writer) {
+	fmt.Fprint(w, `Usage:
+  proofgate history [list] [filters]
+  proofgate history show ID [--json]
+  proofgate history prune --older-than-days N [--json]
+
+Query the local SQLite verification history (default .proofgate/history.db,
+or config history_path). History stores only verification metadata: repository,
+commits, report SHA-256 fingerprint, bundle ID, verdict, patch outcome,
+timestamps and bundle path. It never stores report text, logs or secrets.
+
+List filters (combine with AND):
+  --repo REPO            exact subject repository
+  --report-sha256 HEX    report fingerprint (64 lowercase hex)
+  --verdict VERDICT      reproduced, needs_information, not_reproduced or inconclusive
+  --since TIME           recorded at/after RFC3339 or YYYY-MM-DD (UTC)
+  --until TIME           recorded at/before RFC3339 or YYYY-MM-DD (UTC; whole day)
+  --limit N              maximum rows (1-500; default 20)
+  --json                 machine-readable output
+
+Common flags:
+  --db PATH              SQLite database path (overrides config history_path)
+  --config FILE          YAML config used to find the default history_path
+  -h, --help             Show this help
+
+Prune removes old history rows only; it never deletes bundle files or logs.
+Set retention_days in proofgate.yml to prune automatically after each recorded
+verification (0 keeps records forever). The GitHub Action's retention-days input
+controls artifact expiry separately.
+`)
+}
+
 func runHelp(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		printUsage(stdout)
@@ -163,6 +200,8 @@ func runHelp(args []string, stdout, stderr io.Writer) int {
 		printKeygenUsage(stdout)
 	case "policy":
 		printPolicyUsage(stdout)
+	case "history":
+		printHistoryUsage(stdout)
 	case "help":
 		printUsage(stdout)
 	case "version":
