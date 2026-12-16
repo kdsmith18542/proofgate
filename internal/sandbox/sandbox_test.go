@@ -49,6 +49,10 @@ type fakeDocker struct {
 	versionStderr string
 	versionExit   int
 
+	infoOutput string
+	infoStderr string
+	infoExit   int
+
 	runStdout string
 	runStderr string
 	runExit   int
@@ -76,6 +80,12 @@ func (f *fakeDocker) command(ctx context.Context, name string, args ...string) *
 			out = `{"Version":"27.0.0-test","Os":"linux","Arch":"amd64"}`
 		}
 		env = append(env, "FAKE_DOCKER_STDOUT="+out, "FAKE_DOCKER_STDERR="+f.versionStderr, "FAKE_DOCKER_EXIT="+strconv.Itoa(f.versionExit))
+	case "info":
+		env = append(env,
+			"FAKE_DOCKER_STDOUT="+f.infoOutput,
+			"FAKE_DOCKER_STDERR="+f.infoStderr,
+			"FAKE_DOCKER_EXIT="+strconv.Itoa(f.infoExit),
+		)
 	case "run":
 		env = append(env,
 			"FAKE_DOCKER_STDOUT="+f.runStdout,
@@ -269,6 +279,64 @@ func TestNewDockerDefaultsAndCheck(t *testing.T) {
 	}
 }
 
+func TestCheckRuntime(t *testing.T) {
+	f := &fakeDocker{infoOutput: `{"runc":{},"runsc":{}}`}
+	r := NewDocker(&Options{Command: f.command})
+	if err := r.CheckRuntime(context.Background(), "runsc"); err != nil {
+		t.Fatalf("CheckRuntime runsc: %v", err)
+	}
+	calls := f.calls()
+	if len(calls) != 1 || len(calls[0]) < 4 || calls[0][1] != "info" || calls[0][2] != "--format" || calls[0][3] != "{{json .Runtimes}}" {
+		t.Fatalf("runtime check argv = %v", calls)
+	}
+	if err := r.CheckRuntime(context.Background(), "kata"); err == nil || !strings.Contains(err.Error(), `runtime "kata" is not available`) || !strings.Contains(err.Error(), "runc, runsc") {
+		t.Fatalf("missing runtime error = %v", err)
+	}
+	if err := r.CheckRuntime(context.Background(), "bad name"); err == nil {
+		t.Fatal("invalid runtime name should fail before docker")
+	}
+	if err := r.CheckRuntime(context.Background(), "-bad"); err == nil {
+		t.Fatal("flag-like runtime name should fail before docker")
+	}
+
+	fail := &fakeDocker{infoExit: 1, infoStderr: "daemon unavailable"}
+	if err := NewDocker(&Options{Command: fail.command}).CheckRuntime(context.Background(), "runsc"); err == nil || !strings.Contains(err.Error(), "daemon unavailable") {
+		t.Fatalf("runtime check failure error = %v", err)
+	}
+	garbled := &fakeDocker{infoOutput: "not-json"}
+	if err := NewDocker(&Options{Command: garbled.command}).CheckRuntime(context.Background(), "runsc"); err == nil || !strings.Contains(err.Error(), "parse docker runtimes") {
+		t.Fatalf("garbled runtimes error = %v", err)
+	}
+	none := &fakeDocker{infoOutput: `{}`}
+	if err := NewDocker(&Options{Command: none.command}).CheckRuntime(context.Background(), "runsc"); err == nil || !strings.Contains(err.Error(), "none reported") {
+		t.Fatalf("empty runtimes error = %v", err)
+	}
+}
+
+func TestRunWithRuntimeSelectsDockerRuntime(t *testing.T) {
+	f := &fakeDocker{runExit: 0, runStdout: "ok"}
+	r := NewDocker(&Options{Command: f.command})
+	spec := baseSpec(t)
+	spec.Runtime = "runsc"
+	if _, err := r.Run(context.Background(), spec); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	calls := f.calls()
+	if len(calls) != 1 || !hasArg(calls[0], "--runtime=runsc") {
+		t.Fatalf("run argv = %v, want --runtime=runsc", calls)
+	}
+	// Default specs must not pass an explicit runtime flag.
+	defaultCalls := &fakeDocker{runExit: 0}
+	if _, err := NewDocker(&Options{Command: defaultCalls.command}).Run(context.Background(), baseSpec(t)); err != nil {
+		t.Fatalf("Run default: %v", err)
+	}
+	for _, arg := range defaultCalls.calls()[0] {
+		if strings.HasPrefix(arg, "--runtime") {
+			t.Fatalf("default run argv unexpectedly has %q", arg)
+		}
+	}
+}
+
 func TestCheckMissingBinary(t *testing.T) {
 	r := NewDocker(&Options{
 		Command: func(ctx context.Context, name string, args ...string) *exec.Cmd {
@@ -458,6 +526,10 @@ func TestNormalizeSpecDefaultsAndRejections(t *testing.T) {
 		"relative working dir":  clone(func(s *Spec) { s.WorkingDir = "workspace" }),
 		"traversal working dir": clone(func(s *Spec) { s.WorkingDir = "/workspace/../etc" }),
 		"backslash working dir": clone(func(s *Spec) { s.WorkingDir = "\\workspace" }),
+		"flag runtime":          clone(func(s *Spec) { s.Runtime = "-runc" }),
+		"runtime with space":    clone(func(s *Spec) { s.Runtime = "run sc" }),
+		"runtime with slash":    clone(func(s *Spec) { s.Runtime = "a/b" }),
+		"runtime with newline":  clone(func(s *Spec) { s.Runtime = "runsc\n" }),
 		"empty snapshot":        clone(func(s *Spec) { s.SnapshotDir = "" }),
 		"missing snapshot":      clone(func(s *Spec) { s.SnapshotDir = s.SnapshotDir + "-missing" }),
 		"zero timeout":          clone(func(s *Spec) { s.Limits.TimeoutSeconds = 0 }),

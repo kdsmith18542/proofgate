@@ -43,6 +43,7 @@ type Request struct {
 	BaseCommit    string
 	SnapshotDir   string
 	ImageRef      string
+	Runtime       string
 	Limits        model.Limits
 	PidsLimit     int
 	TmpfsMB       int
@@ -440,6 +441,7 @@ func Complete(ctx context.Context, client *Client, runner Runner, req Request, m
 				Command:       append([]string(nil), action.Command...),
 				WorkingDir:    "/workspace",
 				SnapshotDir:   req.SnapshotDir,
+				Runtime:       req.Runtime,
 				Limits:        req.Limits,
 				PidsLimit:     req.PidsLimit,
 				TmpfsMB:       req.TmpfsMB,

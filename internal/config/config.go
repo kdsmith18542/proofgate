@@ -38,6 +38,7 @@ type Config struct {
 	LogLimitBytes       int    `yaml:"log_limit_bytes"`
 	LogExcerptBytes     int    `yaml:"log_excerpt_bytes"`
 	BuildTimeoutSeconds int    `yaml:"build_timeout_seconds"`
+	Isolation           string `yaml:"isolation"`
 	OutputDir           string `yaml:"output_dir"`
 	HistoryPath         string `yaml:"history_path"`
 	RetentionDays       int    `yaml:"retention_days"`
@@ -56,6 +57,7 @@ func Default() Config {
 		LogLimitBytes:       1 << 20,
 		LogExcerptBytes:     4096,
 		BuildTimeoutSeconds: 600,
+		Isolation:           "docker",
 		OutputDir:           filepath.Join(".proofgate", "runs"),
 		HistoryPath:         filepath.Join(".proofgate", "history.db"),
 		RetentionDays:       90,
@@ -153,6 +155,8 @@ func (c Config) Validate() error {
 		return fmt.Errorf("config: log_excerpt_bytes must be between 1 and log_limit_bytes (%d), got %d", c.LogLimitBytes, c.LogExcerptBytes)
 	case c.BuildTimeoutSeconds < 1 || c.BuildTimeoutSeconds > 86400:
 		return fmt.Errorf("config: build_timeout_seconds must be between 1 and 86400, got %d", c.BuildTimeoutSeconds)
+	case c.Isolation != "docker" && c.Isolation != "gvisor":
+		return fmt.Errorf("config: isolation must be \"docker\" or \"gvisor\", got %q", c.Isolation)
 	case c.OutputDir == "":
 		return errors.New("config: output_dir must not be empty")
 	case strings.ContainsAny(c.HistoryPath, "\x00\r\n"):

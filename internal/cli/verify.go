@@ -41,6 +41,7 @@ type verifyOptions struct {
 	assistModel       string
 	assistKeyFile     string
 	assistLog         string
+	isolation         string
 	out               string
 	config            string
 	signKey           string
@@ -73,6 +74,7 @@ func parseVerifyFlags(command string, args []string, stdout, stderr io.Writer) (
 	fs.StringVar(&opts.assistModel, "assist-model", "", "model name for --assist")
 	fs.StringVar(&opts.assistKeyFile, "assist-key-file", "", "file containing the operator-supplied API key for --assist")
 	fs.StringVar(&opts.assistLog, "assist-log", "", "standalone assistant action log path (default under output directory)")
+	fs.StringVar(&opts.isolation, "isolation", "", "container isolation profile: docker (default) or gvisor (requires Docker runsc runtime)")
 	fs.StringVar(&opts.out, "out", "", "exact output directory")
 	fs.StringVar(&opts.config, "config", "", "YAML config path")
 	fs.StringVar(&opts.signKey, "sign-key", "", "signing private key PEM path (Ed25519 or hybrid Ed25519 + ML-DSA-65)")
@@ -119,6 +121,9 @@ func parseVerifyFlags(command string, args []string, stdout, stderr io.Writer) (
 	if assistFlagsUsed && !opts.assist {
 		return opts, true, usageError(stderr, "--assist-policy, --assist-endpoint, --assist-model, --assist-key-file and --assist-log require --assist")
 	}
+	if opts.isolation != "" && opts.isolation != "docker" && opts.isolation != "gvisor" {
+		return opts, true, usageError(stderr, "--isolation must be \"docker\" or \"gvisor\", got %q", opts.isolation)
+	}
 	return opts, false, 0
 }
 
@@ -134,6 +139,17 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 	}
 	if found {
 		fmt.Fprintf(stderr, "proofgate %s: using config %s\n", command, cfgPath)
+	}
+	isolation := cfg.Isolation
+	if opts.isolation != "" {
+		isolation = opts.isolation
+	}
+	if isolation == "" {
+		isolation = "docker"
+	}
+	isolationRuntime := ""
+	if isolation == "gvisor" {
+		isolationRuntime = "runsc"
 	}
 
 	report, err := ingest.ParseFileWithOptions(opts.report, ingest.ParseOptions{AllowMissingRecipe: opts.assist})
@@ -253,6 +269,18 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 		fmt.Fprintln(stderr, "Install a Docker-compatible runtime, start its daemon, and ensure the docker CLI is on PATH before running ProofGate.")
 		return ExitError
 	}
+	if isolationRuntime != "" {
+		checker, ok := runner.(sandbox.RuntimeChecker)
+		if !ok {
+			fmt.Fprintf(stderr, "proofgate %s: isolation profile %q requires a runner that can verify the Docker runtime %q; refusing to fall back to the default runtime\n", command, isolation, isolationRuntime)
+			return ExitError
+		}
+		if err := checker.CheckRuntime(ctx, isolationRuntime); err != nil {
+			fmt.Fprintf(stderr, "proofgate %s: requested isolation %q (Docker runtime %q) is not available: %v\n", command, isolation, isolationRuntime, err)
+			fmt.Fprintln(stderr, "Register the runtime with the Docker daemon (for gVisor, runsc) or use --isolation docker. ProofGate never silently falls back to a weaker runtime.")
+			return ExitError
+		}
+	}
 
 	baseSnap, err := workspace.Prepare(ctx, opts.repo, report.Subject.BaseCommit)
 	if err != nil {
@@ -315,6 +343,7 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 			BaseCommit:    baseSnap.Commit,
 			SnapshotDir:   baseSnap.Dir,
 			ImageRef:      imageResult.ImageRef.Pinned,
+			Runtime:       isolationRuntime,
 			Limits:        limits,
 			PidsLimit:     cfg.PidsLimit,
 			TmpfsMB:       cfg.TmpfsMB,
@@ -386,6 +415,7 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 				Command:       append([]string(nil), recipeValue.Command...),
 				WorkingDir:    recipeValue.WorkingDir,
 				SnapshotDir:   phaseInfo.snap.Dir,
+				Runtime:       isolationRuntime,
 				Limits:        limits,
 				PidsLimit:     cfg.PidsLimit,
 				TmpfsMB:       cfg.TmpfsMB,
@@ -463,6 +493,9 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 	if assistUsed {
 		limitations = append(limitations, "An explicitly enabled language-model assistant was used to propose commands and/or a reproduction recipe; model output is untrusted. Every proposed command ran only through the Docker sandbox with network disabled, bounded resources and no host secrets, and the verdict was computed deterministically from the recorded runs. The assistant action log is included as a bundle artifact.")
 	}
+	if isolation == "gvisor" {
+		limitations = append(limitations, "The verification ran with the operator-selected gVisor container runtime (runsc); this provides additional isolation defense in depth but is not a formal security certification or a guarantee against all kernel/container escape classes.")
+	}
 	limitations = append(limitations,
 		"This bundle was produced by ProofGate's deterministic verifier; no language model was used to decide the verdict.",
 		"An optional signature, when present, binds the canonical bundle content to a signing key; it does not by itself prove the claim or establish that the signer is trustworthy.",
@@ -482,7 +515,7 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 	}
 	environment := model.Environment{
 		Runner:    runnerName,
-		Isolation: "docker",
+		Isolation: isolation,
 		Network:   "disabled",
 		OS:        osName,
 		Arch:      arch,

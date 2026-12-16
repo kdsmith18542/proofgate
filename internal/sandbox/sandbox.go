@@ -55,12 +55,15 @@ type RunResult = Result
 
 // Spec describes one sandbox execution. ImageRef must be digest-pinned and
 // SnapshotDir must be an existing absolute host directory that will be mounted
-// read-only at /workspace.
+// read-only at /workspace. Runtime optionally selects a Docker runtime
+// registered with the daemon (for example "runsc" for gVisor); empty uses the
+// daemon default.
 type Spec struct {
 	ImageRef      string
 	Command       []string
 	WorkingDir    string
 	SnapshotDir   string
+	Runtime       string
 	Limits        model.Limits
 	PidsLimit     int
 	TmpfsMB       int
@@ -71,4 +74,10 @@ type Spec struct {
 type Runner interface {
 	Check(ctx context.Context) (Info, error)
 	Run(ctx context.Context, spec Spec) (Result, error)
+}
+
+// RuntimeChecker is implemented by runners that can verify a requested Docker
+// runtime is registered with the daemon before any sandbox run starts.
+type RuntimeChecker interface {
+	CheckRuntime(ctx context.Context, runtimeName string) error
 }

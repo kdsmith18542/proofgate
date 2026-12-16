@@ -80,6 +80,13 @@ inputs:
       containers always run with network disabled.
     required: false
     default: 'false'
+  isolation:
+    description: >-
+      Container isolation profile: docker (default) or gvisor (requires the
+      runsc runtime registered with the runner's Docker daemon). The proxy
+      verifies the runtime before running and fails closed with no fallback.
+    required: false
+    default: ''
   assist:
     description: >-
       Opt in to agent-assisted completion when the report omits its recipe.
@@ -228,6 +235,7 @@ runs:
         INPUT_COMPOSE_SERVICE: ${{ inputs.compose-service }}
         INPUT_DEVCONTAINER: ${{ inputs.devcontainer }}
         INPUT_ALLOW_BUILD_NETWORK: ${{ inputs.allow-build-network }}
+        INPUT_ISOLATION: ${{ inputs.isolation }}
         INPUT_ASSIST: ${{ inputs.assist }}
         INPUT_ASSIST_POLICY: ${{ inputs.assist-policy }}
         INPUT_ASSIST_ENDPOINT: ${{ inputs.assist-endpoint }}
@@ -272,6 +280,7 @@ runs:
         if [ -n "${INPUT_COMPOSE_SERVICE}" ]; then args+=(--compose-service "${INPUT_COMPOSE_SERVICE}"); fi
         if [ -n "${INPUT_DEVCONTAINER}" ]; then args+=(--devcontainer "${INPUT_DEVCONTAINER}"); fi
         if [ "${INPUT_ALLOW_BUILD_NETWORK}" = "true" ]; then args+=(--allow-build-network); fi
+        if [ -n "${INPUT_ISOLATION}" ]; then args+=(--isolation "${INPUT_ISOLATION}"); fi
         if [ "${INPUT_ASSIST}" = "true" ]; then args+=(--assist); fi
         if [ -n "${INPUT_ASSIST_POLICY}" ]; then args+=(--assist-policy "${INPUT_ASSIST_POLICY}"); fi
         if [ -n "${INPUT_ASSIST_ENDPOINT}" ]; then args+=(--assist-endpoint "${INPUT_ASSIST_ENDPOINT}"); fi

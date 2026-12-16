@@ -16,7 +16,8 @@ the manual walkthrough below explains each step.
 > devcontainer; CI run `49880338557`) and the deliberately vulnerable demo
 > below. Optional assistant completion is covered by mocked-endpoint and
 > fake-sandbox tests (CI run `49893143807`); CI makes no real external model
-> call. The current
+> call. The optional gVisor isolation profile is covered by fake-Docker/runner
+> tests; no live gVisor runtime is installed in CI. The current
 > Windows 10 1909 host cannot run Docker
 > Desktop without an OS update and elevation, so the exact commands below were
 > not run on this host; use a supported Docker host or CI. If Docker is
@@ -355,6 +356,37 @@ Behavior and requirements:
   The assistant log is still written. No real external provider is called by
   the test suite; tests use mocked local HTTP endpoints and fake sandboxes.
 
+## 8. Optional stronger isolation (gVisor/runsc)
+
+The default `isolation: docker` uses the Docker daemon's default runtime.
+On a host where gVisor's `runsc` runtime is registered with Docker, opt in with
+the flag or config:
+
+```sh
+proofgate verify --report report.json --repo "$DEMO" --image "$IMAGE" \
+  --isolation gvisor --out out
+```
+
+```yaml
+# proofgate.yml
+isolation: gvisor
+```
+
+Behavior:
+
+- Before snapshots, image work, assistant calls or any run, ProofGate queries
+  `docker info --format '{{json .Runtimes}}'` and requires `runsc`. Missing,
+  malformed or inaccessible runtime data exits `1` with no bundle; there is no
+  silent fallback to runc.
+- Verification containers and assistant-run sandbox commands receive
+  `--runtime=runsc`; the bundle records `environment.isolation: "gvisor"` and a
+  defense-in-depth limitation. Default `docker` runs omit `--runtime` and
+  record `environment.isolation: "docker"`.
+- Image build `RUN` steps still execute on the Docker builder, not under the
+  verification runtime. Firecracker/Kata, rootless Docker detection and
+  runtime attestation are not implemented. The gVisor path is unit-tested with
+  a fake Docker CLI; validate `runsc` on your host before relying on it.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -384,6 +416,7 @@ tmpfs_mb: 64
 log_limit_bytes: 1048576
 log_excerpt_bytes: 4096
 build_timeout_seconds: 600
+isolation: docker
 output_dir: .proofgate/runs
 history_path: .proofgate/history.db
 retention_days: 90
@@ -442,6 +475,8 @@ routing and non-accusatory follow-up comments. See [policy.md](policy.md) and
 | `--assist` error / missing flags | `--assist` needs `--assist-policy`, `--assist-endpoint`, `--assist-model` and `--assist-key-file`; the policy source/repo must match exactly. Reports with a recipe ignore the assistant. |
 | Assistant `needs_information` / exit 3 | The model returned `stop` or no valid recipe within `max_steps`. Review the standalone assistant log; no bundle was written. |
 | `assistant failed` / exit 1 | The model endpoint was unreachable, returned non-HTTP-200/malformed/oversized data, timed out, or redirected. Check the endpoint policy, key file and `request_timeout_seconds`; the action log is still written. |
+| `requested isolation "gvisor" ... is not available` / exit 1 | The Docker daemon does not list `runsc`. Register/install the gVisor Docker runtime or use `--isolation docker`; ProofGate never silently falls back. |
+| `--isolation` / `isolation` error | Only `docker` and `gvisor` are accepted; `firecracker`, `kata`, rootless detection and attestation are not implemented in this slice. |
 
 For the security model and remaining risks, read
 [threat-model.md](threat-model.md). For internals, see

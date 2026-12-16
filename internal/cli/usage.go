@@ -111,12 +111,20 @@ Inputs and flags:
   --assist-log FILE    Standalone redacted assistant action log path. Default:
                        <--out or output_dir>/assist.log. The action log is also
                        included as logs/assist.log in the bundle when produced.
+  --isolation PROFILE  Container isolation profile: "docker" (default) or
+                       "gvisor" (uses Docker runtime "runsc"). The requested
+                       runtime is verified with the daemon before any run and
+                       fails closed with no silent fallback; recorded as
+                       environment.isolation. Applies to verification runs and
+                       assistant-run sandbox commands; image builds still run
+                       on the Docker builder.
   -h, --help           Show this help.
 
 Configuration keys (proofgate.yml): version, runs_per_phase, timeout_seconds,
 memory_mb, cpu_millis, pids_limit, tmpfs_mb, log_limit_bytes,
-log_excerpt_bytes, build_timeout_seconds, output_dir, history_path,
-retention_days. Unknown keys are rejected.
+log_excerpt_bytes, build_timeout_seconds, isolation, output_dir,
+history_path, retention_days. Unknown keys are rejected. isolation is
+"docker" (default) or "gvisor".
 Set history_path: "" to disable local history. retention_days prunes history rows
 (default 90; 0 keeps rows); bundle files are not deleted by retention.
 

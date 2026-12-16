@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -99,6 +100,57 @@ func (r *DockerRunner) Check(ctx context.Context) (Info, error) {
 		return Info{}, errors.New("docker server info did not include a version; is the Docker daemon running?")
 	}
 	return Info{Version: server.Version, OS: server.OS, Arch: server.Arch}, nil
+}
+
+// CheckRuntime verifies that the Docker daemon reports runtimeName (for
+// example "runsc") in its registered runtimes. It fails closed rather than
+// allowing a stronger-isolation request to fall back to the default runtime.
+func (r *DockerRunner) CheckRuntime(ctx context.Context, runtimeName string) error {
+	if err := validateRuntimeName(runtimeName); err != nil {
+		return err
+	}
+	timeout := r.checkTimeout
+	if timeout <= 0 {
+		timeout = defaultCheckTimeout
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	cmd := r.command(checkCtx, r.binary, "info", "--format", "{{json .Runtimes}}")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if errors.Is(checkCtx.Err(), context.DeadlineExceeded) {
+			return fmt.Errorf("docker runtime check timed out after %s; is the Docker daemon running?", timeout)
+		}
+		if ctx.Err() != nil {
+			return fmt.Errorf("docker runtime check canceled: %w", ctx.Err())
+		}
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return fmt.Errorf("docker runtime check failed: %s", msg)
+	}
+	raw := strings.TrimSpace(stdout.String())
+	var runtimes map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &runtimes); err != nil {
+		return fmt.Errorf("parse docker runtimes: %w", err)
+	}
+	if _, ok := runtimes[runtimeName]; ok {
+		return nil
+	}
+	names := make([]string, 0, len(runtimes))
+	for name := range runtimes {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	available := strings.Join(names, ", ")
+	if available == "" {
+		available = "none reported"
+	}
+	return fmt.Errorf("docker runtime %q is not available on this daemon (available: %s)", runtimeName, available)
 }
 
 // Run executes spec in a fresh container. A recipe exit that matches neither
@@ -273,6 +325,11 @@ func normalizeSpec(spec Spec) (Spec, error) {
 	if err := validateWorkingDir(spec.WorkingDir); err != nil {
 		return Spec{}, err
 	}
+	if spec.Runtime != "" {
+		if err := validateRuntimeName(spec.Runtime); err != nil {
+			return Spec{}, err
+		}
+	}
 
 	if spec.SnapshotDir == "" {
 		return Spec{}, errors.New("snapshot directory is required")
@@ -323,6 +380,28 @@ func normalizeSpec(spec Spec) (Spec, error) {
 	return spec, nil
 }
 
+func validateRuntimeName(name string) error {
+	if name == "" {
+		return errors.New("docker runtime name must not be empty")
+	}
+	if len(name) > 128 {
+		return errors.New("docker runtime name is too long (max 128 bytes)")
+	}
+	if !utf8.ValidString(name) {
+		return errors.New("docker runtime name is not valid UTF-8")
+	}
+	for i, r := range name {
+		allowed := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+		if i > 0 {
+			allowed = allowed || r == '_' || r == '.' || r == '-'
+		}
+		if !allowed {
+			return fmt.Errorf("docker runtime name %q contains an invalid character", name)
+		}
+	}
+	return nil
+}
+
 func validateWorkingDir(dir string) error {
 	if dir == "" {
 		return errors.New("working directory must not be empty")
@@ -367,19 +446,24 @@ func buildRunArgs(spec Spec, containerName string) []string {
 		"--name", containerName,
 		"--label=proofgate.managed=true",
 		"--pull=never",
+	}
+	if spec.Runtime != "" {
+		args = append(args, "--runtime="+spec.Runtime)
+	}
+	args = append(args,
 		"--network=none",
 		"--read-only",
 		"--user=65534:65534",
 		"--cap-drop=ALL",
 		"--security-opt=no-new-privileges:true",
-		"--pids-limit=" + strconv.Itoa(spec.PidsLimit),
-		"--memory=" + strconv.Itoa(spec.Limits.MemoryMB) + "m",
-		"--memory-swap=" + strconv.Itoa(spec.Limits.MemoryMB) + "m",
-		"--cpus=" + cpu,
+		"--pids-limit="+strconv.Itoa(spec.PidsLimit),
+		"--memory="+strconv.Itoa(spec.Limits.MemoryMB)+"m",
+		"--memory-swap="+strconv.Itoa(spec.Limits.MemoryMB)+"m",
+		"--cpus="+cpu,
 		"--log-driver=none",
-		"--tmpfs=/tmp:rw,nosuid,nodev,size=" + strconv.Itoa(spec.TmpfsMB) + "m,mode=1777",
-		"--mount=type=bind,source=" + spec.SnapshotDir + ",target=/workspace,readonly",
-		"--workdir=" + spec.WorkingDir,
+		"--tmpfs=/tmp:rw,nosuid,nodev,size="+strconv.Itoa(spec.TmpfsMB)+"m,mode=1777",
+		"--mount=type=bind,source="+spec.SnapshotDir+",target=/workspace,readonly",
+		"--workdir="+spec.WorkingDir,
 		"--env=HOME=/tmp",
 		"--env=GOCACHE=/tmp/go-build",
 		"--env=GOTMPDIR=/tmp",
@@ -387,7 +471,7 @@ func buildRunArgs(spec Spec, containerName string) []string {
 		"--env=XDG_CACHE_HOME=/tmp/.cache",
 		"--entrypoint", spec.Command[0],
 		spec.ImageRef,
-	}
+	)
 	args = append(args, spec.Command[1:]...)
 	return args
 }

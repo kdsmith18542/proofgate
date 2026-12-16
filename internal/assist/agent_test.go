@@ -117,6 +117,7 @@ func testAssistRequest(t *testing.T) Request {
 		BaseCommit:    strings.Repeat("b", 40),
 		SnapshotDir:   t.TempDir(),
 		ImageRef:      "sha256:" + strings.Repeat("d", 64),
+		Runtime:       "runsc",
 		Limits:        model.Limits{TimeoutSeconds: 30, MemoryMB: 256, CPUMillis: 1000},
 		PidsLimit:     64,
 		TmpfsMB:       32,
@@ -161,7 +162,7 @@ func TestCompleteRunThenRecipeAndRedactsOutputToModelAndLog(t *testing.T) {
 	}
 	spec := specs[0]
 	if spec.ImageRef != req.ImageRef || spec.WorkingDir != "/workspace" || spec.SnapshotDir != req.SnapshotDir ||
-		spec.PidsLimit != req.PidsLimit || spec.TmpfsMB != req.TmpfsMB || spec.LogLimitBytes != req.LogLimitBytes {
+		spec.Runtime != req.Runtime || spec.PidsLimit != req.PidsLimit || spec.TmpfsMB != req.TmpfsMB || spec.LogLimitBytes != req.LogLimitBytes {
 		t.Fatalf("sandbox spec = %+v", spec)
 	}
 	if len(spec.Command) != 3 || spec.Command[0] != "sh" || spec.Command[1] != "-c" || spec.Command[2] != "cat repro/note" {

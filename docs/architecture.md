@@ -1,6 +1,6 @@
 # ProofGate architecture
 
-**Status:** early Go MVP slice (PG-101–PG-110, PG-202, PG-203, PG-401) · **Updated:** 2026-12-16
+**Status:** early Go MVP slice (PG-101–PG-110, PG-202, PG-203, PG-401, PG-402) · **Updated:** 2026-12-16
 
 ProofGate turns an untrusted vulnerability report into a normalized claim and
 recipe, executes the recipe in an isolated Docker container against a base
@@ -55,6 +55,8 @@ report file ─▶ ingest.ParseFileWithOptions ─▶ normalized claim + subject
                             imagebuild.PlanSource ─▶ validated source plan
                                           │
                             DockerRunner.Check (daemon reachable)
+                                          │
+                   isolation=gvisor? ─▶ CheckRuntime(runsc) preflight, fail closed
                                           │
               workspace.Prepare(base_commit) ── git archive ─▶ read-only snapshot
               workspace.Prepare(head_commit) ── git archive ─▶ read-only snapshot (if patched)
@@ -220,10 +222,30 @@ explicit, off-by-default path for a report that omits its recipe:
 `internal/sandbox` runs the operator's Docker CLI directly as argv; it does not
 use a host shell or the Docker Go SDK, and it has no host-execution fallback.
 
+The runner supports two strict isolation profiles, selected by config
+`isolation` (default `docker`) or CLI `--isolation`:
+
+- **`docker`** uses the daemon default runtime (no explicit `--runtime` flag)
+  and records `environment.isolation: "docker"`.
+- **`gvisor`** maps to Docker runtime `runsc`. Before snapshots, image
+  building/resolution, assistant calls or any run, the CLI calls
+  `DockerRunner.CheckRuntime`, which queries
+  `docker info --format '{{json .Runtimes}}'` and requires `runsc` to be
+  listed. Missing/malformed runtime data, daemon errors or a runner that cannot
+  verify runtimes fail operationally (exit 1, no bundle) with no fallback to
+  runc. Every verification and assistant-run sandbox container receives
+  `--runtime=runsc` and the bundle records `environment.isolation: "gvisor"`
+  plus a defense-in-depth limitation. Explicit image builds still run on the
+  Docker builder, not under the verification runtime. Firecracker/Kata,
+  rootless Docker detection, Kubernetes execution and runtime attestation are
+  not implemented in this slice; see [ADR 0005](decisions/0005-stronger-isolation-profiles.md).
+
 For every run the container gets:
 
 - a digest-pinned image reference (pinned repo digest or built local image ID),
   `--pull=never` (no implicit pull);
+- the selected isolation runtime (`--runtime=runsc` for `gvisor`; absent for
+  the default `docker` profile);
 - `--network=none`, `--read-only`, non-root numeric user `65534:65534`,
   `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`, `--pids-limit`,
   memory and swap limits, and a CPU quota;
@@ -344,6 +366,7 @@ proofgate verify --report FILE [--repo DIR] [--image REF] [--pull]
                 [--dockerfile FILE] [--build-context DIR]
                 [--compose-file FILE] [--compose-service NAME]
                 [--devcontainer PATH] [--allow-build-network]
+                [--isolation docker|gvisor]
                 [--assist --assist-policy FILE --assist-endpoint URL
                  --assist-model NAME --assist-key-file FILE [--assist-log FILE]]
                 [--runs N] [--out DIR] [--config FILE] [--sign-key FILE]
@@ -380,10 +403,11 @@ files. Completed verifications are recorded in `.proofgate/history.db` unless
 Configuration is optional strict YAML (`proofgate.yml`/`proofgate.yaml` in the
 working directory, or `--config`). Keys: `version`, `runs_per_phase`,
 `timeout_seconds`, `memory_mb`, `cpu_millis`, `pids_limit`, `tmpfs_mb`,
-`log_limit_bytes`, `log_excerpt_bytes`, `build_timeout_seconds`, `output_dir`,
-`history_path`, `retention_days`. Unknown keys and out-of-range values are
-rejected. Defaults: 3 runs, 120 s timeout, 512 MiB, 1 CPU, 128 PIDs, 64 MiB
-tmpfs, 1 MiB log capture, 4 KiB excerpt, 600 s image build/pull timeout,
+`log_limit_bytes`, `log_excerpt_bytes`, `build_timeout_seconds`, `isolation`,
+`output_dir`, `history_path`, `retention_days`. Unknown keys and out-of-range
+values are rejected; `isolation` must be `docker` or `gvisor`. Defaults: 3
+runs, 120 s timeout, 512 MiB, 1 CPU, 128 PIDs, 64 MiB tmpfs, 1 MiB log
+capture, 4 KiB excerpt, 600 s image build/pull timeout, `isolation: docker`,
 `.proofgate/history.db`, 90-day row retention.
 
 The tool makes no external calls other than the operator's local Docker CLI;
@@ -393,7 +417,7 @@ there is no telemetry.
 
 Phase 1 P0 and the policy/history/signing P1/post-MVP FR-09 tickets are
 implemented and tested: PG-101, PG-102, PG-103, PG-104, PG-105, PG-106, PG-107,
-PG-108, PG-109, PG-110, PG-202, PG-203 and PG-401. The Docker runner and
+PG-108, PG-109, PG-110, PG-202, PG-203, PG-401 and PG-402. The Docker runner and
 snapshot workspace are
 unit-tested with an injected fake Docker CLI and live-tested by the GitHub
 Actions **Docker live checks** job on Ubuntu (Docker 29.4.2, digest-pinned
@@ -422,6 +446,8 @@ sandbox tests and no real external provider call in CI. Devcontainer
 features/lifecycle commands/mounts, Compose runtime semantics and multi-file
 overrides, build args/secrets/SSH, implicit image pulls, built-in assistant
 providers/model SDKs/streaming/tool APIs or network override for agent commands,
-broader redaction hardening, cosign/Sigstore, stronger isolation backends,
-hosted services and automatic recipe application are not in this slice. See
+broader redaction hardening, cosign/Sigstore, Firecracker/Kata/rootless Docker
+or attestation-based isolation, hosted services and automatic recipe
+application are not in this slice. gVisor/runsc is implemented as an opt-in
+profile with fake-Docker tests; no live gVisor runtime is installed in CI. See
 [ROADMAP.md](../ROADMAP.md) for ticket status and acceptance criteria.
