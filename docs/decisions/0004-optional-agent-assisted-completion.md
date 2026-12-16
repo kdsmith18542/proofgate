@@ -79,3 +79,6 @@ local trust boundary and must be an explicit operator decision.
 - Built-in providers/model SDKs, streaming, tool/network expansion for agent
   commands, automatic exploit generation and hosted multi-tenant execution
   remain out of scope.
+- Validated by mocked-endpoint/fake-sandbox tests and CI run
+  `49893143807` (both jobs passed on `main`); no real external provider is
+  called in CI.

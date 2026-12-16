@@ -15,7 +15,8 @@ the manual walkthrough below explains each step.
 > `inconclusive` paths, explicit image builds (Dockerfile, Compose,
 > devcontainer; CI run `49880338557`) and the deliberately vulnerable demo
 > below. Optional assistant completion is covered by mocked-endpoint and
-> fake-sandbox tests; CI makes no real external model call. The current
+> fake-sandbox tests (CI run `49893143807`); CI makes no real external model
+> call. The current
 > Windows 10 1909 host cannot run Docker
 > Desktop without an OS update and elevation, so the exact commands below were
 > not run on this host; use a supported Docker host or CI. If Docker is
