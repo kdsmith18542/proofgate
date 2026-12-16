@@ -1,0 +1,143 @@
+{
+  "schema_version": "0.1.0",
+  "bundle_id": "3f7a1c0d9b2e4f6a8c1d3e5f7a9b0c2d4e6f8a1b3c5d7e9f0a2b4c6d8e0f1a3b",
+  "created_at": "2026-12-15T18:42:10Z",
+  "generator": {
+    "name": "proofgate",
+    "version": "0.1.0-dev",
+    "commit": "local"
+  },
+  "subject": {
+    "repo": "github.com/example/checkout-api",
+    "base_commit": "4f3c2b1a9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a",
+    "head_commit": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b"
+  },
+  "claim": {
+    "summary": "Unauthenticated request to /v1/orders/coupon causes a panic when a coupon code contains an oversized multibyte value.",
+    "source": "github_advisory",
+    "report_url": "https://github.com/example/checkout-api/security/advisories/GHSA-example-0001",
+    "report_sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+  },
+  "verdict": "reproduced",
+  "environment": {
+    "runner": "proofgate-local/0.1.0",
+    "isolation": "docker_rootless",
+    "network": "disabled",
+    "os": "linux",
+    "arch": "amd64",
+    "limits": {
+      "timeout_seconds": 120,
+      "memory_mb": 512,
+      "cpu_millis": 1000
+    }
+  },
+  "recipe": {
+    "type": "shell",
+    "command": [
+      "sh",
+      "./repro/run.sh"
+    ],
+    "runs_per_phase": 3,
+    "working_dir": "/workspace",
+    "expected_before_exit_code": 1,
+    "expected_after_exit_code": 0
+  },
+  "runs": [
+    {
+      "phase": "before",
+      "index": 1,
+      "exit_code": 1,
+      "duration_ms": 4280,
+      "outcome": "vulnerable_signal",
+      "signal": "panic: runtime error: index out of range",
+      "started_at": "2026-12-15T18:38:01Z",
+      "log_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "phase": "before",
+      "index": 2,
+      "exit_code": 1,
+      "duration_ms": 4121,
+      "outcome": "vulnerable_signal",
+      "signal": "panic: runtime error: index out of range",
+      "started_at": "2026-12-15T18:38:07Z",
+      "log_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "phase": "before",
+      "index": 3,
+      "exit_code": 1,
+      "duration_ms": 4257,
+      "outcome": "vulnerable_signal",
+      "signal": "panic: runtime error: index out of range",
+      "started_at": "2026-12-15T18:38:12Z",
+      "log_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "phase": "after",
+      "index": 1,
+      "exit_code": 0,
+      "duration_ms": 3890,
+      "outcome": "no_vulnerable_signal",
+      "started_at": "2026-12-15T18:40:02Z",
+      "log_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "phase": "after",
+      "index": 2,
+      "exit_code": 0,
+      "duration_ms": 3766,
+      "outcome": "no_vulnerable_signal",
+      "started_at": "2026-12-15T18:40:07Z",
+      "log_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "phase": "after",
+      "index": 3,
+      "exit_code": 0,
+      "duration_ms": 3812,
+      "outcome": "no_vulnerable_signal",
+      "started_at": "2026-12-15T18:40:11Z",
+      "log_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  ],
+  "patch_check": {
+    "evaluated": true,
+    "passed": true,
+    "base_commit": "4f3c2b1a9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a",
+    "head_commit": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+    "note": "The agent-in-the-loop fix adds bounds validation before the coupon parser; all post-patch runs completed without the panic signal."
+  },
+  "artifacts": [
+    {
+      "path": "repro/run.sh",
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "media_type": "text/x-shellscript",
+      "size_bytes": 842,
+      "redacted": false,
+      "description": "Reproducer supplied with the report"
+    },
+    {
+      "path": "logs/before.log",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "media_type": "text/plain",
+      "size_bytes": 3184,
+      "redacted": true,
+      "description": "Log excerpt from the vulnerable phase"
+    },
+    {
+      "path": "logs/after.log",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "media_type": "text/plain",
+      "size_bytes": 2917,
+      "redacted": true,
+      "description": "Log excerpt from the patched phase"
+    }
+  ],
+  "limitations": [
+    "This bundle verifies the reported behavior only under the recorded container image, command and limits.",
+    "Reproduction of this input does not by itself establish exploitable impact in every production deployment.",
+    "The verdict is a reproducibility result, not a guarantee that no other vulnerability exists.",
+    "Signature omitted in this example; signed production bundles add a signature block."
+  ]
+}

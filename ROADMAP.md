@@ -1,0 +1,172 @@
+# ProofGate — Roadmap and Validation Plan
+
+**Stage:** pre-validation · **Rule:** do not start production code before the Phase 0 gate is met.
+
+## Milestone overview
+
+| Milestone | Timing | Goal | Exit gate |
+|---|---|---|---|
+| Phase 0 — Validation | Weeks 0–2 | Prove the pain and find design partners | 15+ interviews, 20 labelled reports, 3 maintainer pilots, 2 paid-buyer signals |
+| Phase 1 — MVP | Weeks 3–6 (6–8 if part-time) | Build the narrow verifier | Working CLI + Action + evidence bundle on 3 real projects |
+| Phase 2 — Private beta | Weeks 7–8 | Test with real maintainers | 5 active partners; time-saved and false-verdict data collected |
+| Phase 3 — Launch and paid pilots | Weeks 9–12 | Open-source launch and first revenue | 30 repos enabled, 250 reports processed, 2 paid pilots or 1 platform pilot |
+
+## Phase 0 — Validation (weeks 0–2)
+
+### PG-001 — Interview kit and 15 interviews
+
+- **Priority:** P0 · **Owner:** founder · **Depends on:** none
+- **Work:** Write a 20-minute interview script for maintainers, bug-bounty/VDP leads and AppSec leads. Ask for the last 10 AI-generated reports, time spent, current triage process, trust requirements and budget owner. Do not pitch features until the end.
+- **Acceptance:** 15 completed interview notes; at least 10 maintainers; 3 VDP/bug-bounty; 2 AppSec. A summary identifies the top three pain points and current workarounds.
+
+### PG-002 — Collect and label 20 real reports
+
+- **Priority:** P0 · **Owner:** founder · **Depends on:** PG-001 contacts
+- **Work:** Obtain 20 anonymized AI-generated reports with ground truth (confirmed/reproduced vs. not confirmed/incomplete). Label each with expected verdict and whether a reproducer exists.
+- **Acceptance:** 20 labelled reports; at least 10 with usable reproducers; no secrets or reporter PII retained without consent.
+
+### PG-003 — Landing page and waitlist
+
+- **Priority:** P1 · **Owner:** founder · **Depends on:** none
+- **Work:** One page explaining “No reproducible proof, no triage”; waitlist form; link to a short problem write-up.
+- **Acceptance:** Page live; at least 25 qualified sign-ups or interview referrals by end of week 2.
+
+### PG-004 — Evidence format review
+
+- **Priority:** P1 · **Owner:** founder · **Depends on:** PG-001
+- **Work:** Review the draft evidence-bundle schema with 3 maintainers/platform people. Ask what they would trust and what is missing.
+- **Acceptance:** Written feedback; schema revised or explicitly accepted as v0.1.0.
+
+### PG-005 — Go/no-go review
+
+- **Priority:** P0 · **Owner:** founder · **Depends on:** PG-001..PG-004
+- **Work:** Decide whether to proceed, narrow (e.g., start with bug-bounty platforms only), or stop.
+- **Acceptance:** Written decision with evidence. Proceed only if the gate in README/SPEC is met. If not met, keep the open-source schema and do not invest in the full MVP.
+
+## Phase 1 — MVP (weeks 3–6/8)
+
+### PG-101 — CLI skeleton and config
+
+- **Priority:** P0 · **Depends on:** Phase 0 go
+- **Work:** `proofgate` CLI with `verify`, `patch-check`, `version`; YAML config; clear exit codes; no telemetry.
+- **Acceptance:** `go build ./...`, `go vet ./...`, `go test -race ./...` pass; `proofgate verify --help` documents inputs.
+
+### PG-102 — Report ingestion
+
+- **Priority:** P0 · **Depends on:** PG-101
+- **Work:** Markdown and JSON report parsers; GitHub advisory/issue payload support; store source URL/hash and normalized claim.
+- **Acceptance:** Three fixture reports parse to the same claim model; malformed input fails with a clear message.
+
+### PG-103 — Docker sandbox runner
+
+- **Priority:** P0 · **Depends on:** PG-101
+- **Work:** Ephemeral container creation; image digest capture; non-root user; read-only root; no network default; CPU/memory/time limits; cleanup; clear errors for Docker unavailable.
+- **Acceptance:** Tests prove network is blocked by default, secrets are not passed, and cleanup happens after both success and failure.
+
+### PG-104 — Recipe execution and runs
+
+- **Priority:** P0 · **Depends on:** PG-103
+- **Work:** Shell and `go_test` recipes; run once or N times; timeouts; capture exit code, duration, log excerpt/hash; record flaky/conflicting results.
+- **Acceptance:** Demo repo produces expected outcomes for a passing test, a failing test and a timeout; every run is recorded.
+
+### PG-105 — Verdict engine
+
+- **Priority:** P0 · **Depends on:** PG-104
+- **Work:** Implement verdict rules, patch comparison, mandatory limitations, and tests for all transitions.
+- **Acceptance:** Unit tests cover reproduced, not_reproduced, needs_information, inconclusive; a patch that does not change the outcome cannot be marked passed.
+
+### PG-106 — Evidence bundle and signing
+
+- **Priority:** P0 · **Depends on:** PG-105
+- **Work:** Build JSON matching `schemas/evidence-bundle.schema.json`; hash artifacts/logs; optional Ed25519 signing; Markdown summary.
+- **Acceptance:** Example validates against the schema; verifier detects tampered JSON; bundle id is deterministic for the same run inputs.
+
+### PG-107 — GitHub Action
+
+- **Priority:** P0 · **Depends on:** PG-106
+- **Work:** Composite/action wrapper; trigger on label or manual dispatch; upload artifact; optional opt-in comment.
+- **Acceptance:** Demo workflow runs end to end on a test repository; no comment by default; artifact is available.
+
+### PG-108 — Fixtures and docs
+
+- **Priority:** P0 · **Depends on:** PG-101..PG-107
+- **Work:** Deliberately vulnerable demo project, synthetic reports, quickstart, threat model and limitations page.
+- **Acceptance:** A new user can run the demo on a clean machine in under 15 minutes using the quickstart.
+
+## Phase 2 — Private beta (weeks 7–8)
+
+### PG-201 — Design-partner onboarding
+
+- **Priority:** P0 · **Depends on:** Phase 1
+- **Work:** Onboard 3–5 maintainers; run their real reports; measure time before/after; collect trust feedback.
+- **Acceptance:** At least 3 partners complete a live verification; 100+ reports processed across partners.
+
+### PG-202 — Policy gate and reporter follow-up
+
+- **Priority:** P1 · **Depends on:** PG-105
+- **Work:** Configure accepted verdicts, labels, and a non-accusatory “needs evidence” template.
+- **Acceptance:** A report without evidence can be routed to a follow-up state; a reproduced report can be labeled for triage.
+
+### PG-203 — History and redaction hardening
+
+- **Priority:** P1 · **Depends on:** PG-106
+- **Work:** Local SQLite history; secret redaction; artifact size caps; retention config.
+- **Acceptance:** Canary tokens do not appear in output; history queries work; oversize artifacts are handled.
+
+### PG-204 — Beta write-up and go/no-go
+
+- **Priority:** P0 · **Depends on:** PG-201..PG-203
+- **Work:** Publish an anonymized learnings note; decide whether sales assumptions hold.
+- **Acceptance:** Written decision; proceed only if false-verdict rate and partner satisfaction meet target and a paid path exists.
+
+## Phase 3 — Launch and paid pilots (weeks 9–12)
+
+### PG-301 — Open-source launch
+
+- **Priority:** P0
+- **Work:** Public repository, README, license choice, docs, launch post; invite platform/foundation conversations.
+- **Acceptance:** Public repo live; 30 repositories enabled the Action or 30 active beta repos; 250 reports processed.
+
+### PG-302 — Team tier and payment path
+
+- **Priority:** P1
+- **Work:** Pricing page, checkout for the Team tier, invoicing path for enterprise pilots. Do not build multi-tenant hosting yet.
+- **Acceptance:** A team can sign up and pay without manual work, or two paid pilot invoices are issued.
+
+### PG-303 — Platform/foundation pilot
+
+- **Priority:** P0
+- **Work:** Offer one bug-bounty platform/VDP or foundation a verification-gate pilot using the API or Action.
+- **Acceptance:** One signed pilot/LOI or a clear written decline with reasons.
+
+### PG-304 — Sponsor/seat program
+
+- **Priority:** P2
+- **Work:** Package free/subsidized seats for open-source projects and apply to appropriate security/open-source funding programs.
+- **Acceptance:** At least one application submitted; no dependency on it for survival.
+
+## Post-MVP backlog
+
+- PG-401 optional BYO-model agent-assisted reproduction (sandboxed, opt-in, audited).
+- PG-402 stronger isolation (gVisor/Firecracker) for hosted/paid runners.
+- PG-403 C/C++ build recipes and fuzzing-harness integration.
+- PG-404 platform API with tenancy, auth, SLA and audit logs.
+- PG-405 SSO/SCIM and enterprise reporting.
+- PG-406 reporter-reputation/credibility protocol (privacy-preserving; no public shaming).
+- PG-407 hosted team dashboard.
+- PG-408 GitHub App installation flow.
+
+## Definition of done for code tickets
+
+- Tests added and passing with `go test -race ./...`; `go vet ./...` clean.
+- No network access by default in any path that executes untrusted code.
+- New behavior is documented; schema changes are versioned and examples updated.
+- Security implications considered and noted in the ticket/PR.
+- No secrets or reporter PII in logs or fixtures.
+
+## Kill / pivot criteria
+
+- After Phase 0: fewer than 3 maintainer pilot commitments or no paid-buyer signal → do not build the MVP; consider keeping the format as an open-source project or narrowing to a single platform.
+- After Phase 2: false-verdict rate above 5%, or no partner will pay and no platform will pilot → stop and reassess whether the problem is better served as a feature inside a platform.
+- If a large platform offers free, cross-vendor verification with an open schema → integrate/partner rather than compete head-on.
+
