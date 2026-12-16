@@ -1,6 +1,8 @@
 # ProofGate — Roadmap and Validation Plan
 
-**Stage:** pre-validation · **Rule:** do not start production code before the Phase 0 gate is met.
+**Stage:** early development started · **Validation gate:** still open (not passed).
+
+> **Gate override (2026-12-15):** The owner explicitly directed development to start. This is recorded in [ADR 0001](docs/decisions/0001-owner-override-phase-0.md). The Phase 0 items below remain outstanding and are not claimed as complete; the original validation rule remains the default for any work not covered by that instruction. Development status is tracked in [README.md](README.md#current-state).
 
 ## Milestone overview
 
@@ -169,4 +171,3 @@
 - After Phase 0: fewer than 3 maintainer pilot commitments or no paid-buyer signal → do not build the MVP; consider keeping the format as an open-source project or narrowing to a single platform.
 - After Phase 2: false-verdict rate above 5%, or no partner will pay and no platform will pilot → stop and reassess whether the problem is better served as a feature inside a platform.
 - If a large platform offers free, cross-vendor verification with an open schema → integrate/partner rather than compete head-on.
-
