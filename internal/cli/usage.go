@@ -21,6 +21,7 @@ Usage:
   proofgate verify [flags]            run the recipe against base, and against a patch when present
   proofgate patch-check [flags]       same, but require a candidate patch (subject.head_commit)
   proofgate bundle verify [flags]     validate bundle schema, bundle_id and optional Ed25519 signature
+  proofgate policy validate|evaluate  check a declarative triage policy or evaluate a verdict/bundle
   proofgate keygen [flags]            generate an Ed25519 signing key pair
   proofgate version                   print version and commit
   proofgate help [command]            show general or command help
@@ -113,6 +114,35 @@ new bundles from being signed with the same key.
 `)
 }
 
+func printPolicyUsage(w io.Writer) {
+	fmt.Fprint(w, `Usage:
+  proofgate policy validate [--policy FILE]
+  proofgate policy evaluate [--policy FILE] --bundle FILE [--format text|json]
+  proofgate policy evaluate [--policy FILE] --verdict needs_information [--format text|json]
+
+A policy maps each verdict (reproduced, needs_information, not_reproduced,
+inconclusive) to one routing action:
+  triage         label for human triage
+  follow_up      label for follow-up and send a non-accusatory evidence request
+  manual_review  label for manual review, without a reporter follow-up
+
+Unknown fields, unknown verdict keys, unknown actions, missing rules and empty
+label sets fail closed. Without --policy the built-in default is used (also
+shipped as examples/policy.yml). Supplying --verdict without a bundle is
+allowed only for needs_information; all other verdicts require a bundle.
+Policy evaluation verifies the bundle schema and bundle_id, but does not
+verify an Ed25519 signature; use "proofgate bundle verify --public-key" for
+that. A policy never closes reports or calls one false.
+
+Flags:
+  --policy FILE     Policy YAML; built-in default when omitted.
+  --bundle FILE     Evidence bundle.json to evaluate.
+  --verdict VALUE   Evaluate without a bundle (only needs_information).
+  --format FORMAT   "text" (default) or "json".
+  -h, --help        Show this help.
+`)
+}
+
 func runHelp(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		printUsage(stdout)
@@ -131,6 +161,8 @@ func runHelp(args []string, stdout, stderr io.Writer) int {
 		}
 	case "keygen":
 		printKeygenUsage(stdout)
+	case "policy":
+		printPolicyUsage(stdout)
 	case "help":
 		printUsage(stdout)
 	case "version":

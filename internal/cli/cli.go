@@ -87,6 +87,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, deps Deps
 		return runKeygen(args[1:], stdout, stderr)
 	case "bundle":
 		return runBundle(args[1:], stdout, stderr)
+	case "policy":
+		return runPolicy(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "proofgate: unknown command %q\n\n", args[0])
 		printUsage(stderr)

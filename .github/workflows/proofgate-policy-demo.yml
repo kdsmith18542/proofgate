@@ -1,0 +1,69 @@
+name: ProofGate policy demo (label or manual dispatch)
+
+# Demonstrates PG-202 policy routing through the root action:
+#   - label an issue `proofgate:policy-check` (or dispatch with issue-number);
+#   - the issue payload is the report (event-issue: true);
+#   - the policy applies proofgate:triaged on reproduced and
+#     proofgate:needs-evidence + a non-accusatory follow-up on missing evidence
+#     or not_reproduced, and proofgate:inconclusive for inconclusive.
+#
+# The action's generic bundle comment is disabled here; only the explicit policy
+# follow-up message can be posted by the policy. Labels must already exist in
+# the repository.
+
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue-number:
+        description: Issue or PR number whose payload is the report.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  policy:
+    name: Route report by policy
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'proofgate:policy-check' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository and history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Pull demo image and pin its digest
+        id: image
+        run: |
+          docker pull alpine:3.20
+          image="$(docker image inspect --format '{{index .RepoDigests 0}}' alpine:3.20)"
+          test -n "$image"
+          echo "image=$image"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Run ProofGate policy routing
+        id: proofgate
+        uses: ./
+        with:
+          repo: .
+          image: ${{ steps.image.outputs.image }}
+          event-issue: 'true'
+          issue-number: ${{ inputs.issue-number }}
+          policy: examples/policy.yml
+          comment: 'false'
+          artifact-name: proofgate-policy-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Show policy outputs
+        run: |
+          echo "verdict=${{ steps.proofgate.outputs.verdict }}"
+          echo "exit-code=${{ steps.proofgate.outputs.exit-code }}"
+          echo "policy-action=${{ steps.proofgate.outputs.policy-action }}"
+          echo "policy-labels=${{ steps.proofgate.outputs.policy-labels }}"
+          echo "policy-comment-posted=${{ steps.proofgate.outputs.policy-comment-posted }}"
+          echo "comment-posted=${{ steps.proofgate.outputs.comment-posted }}"
+          echo "artifact-url=${{ steps.proofgate.outputs.artifact-url }}"

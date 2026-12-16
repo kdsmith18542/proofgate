@@ -1,0 +1,51 @@
+# ProofGate default policy (version 1).
+#
+# Every known verdict must have exactly one rule. Labels map each routing action
+# to the repository labels to apply. Unknown verdicts/fields/actions fail
+# closed; there is no default-to-triage fallback. Follow-up messages are
+# factual and non-accusatory; they never call a report false.
+#
+# Use with:
+#   proofgate policy validate --policy examples/policy.yml
+#   proofgate policy evaluate --policy examples/policy.yml --bundle out/bundle.json
+#   or pass policy: examples/policy.yml to the GitHub Action (opt-in routing).
+version: 1
+
+labels:
+  triage:
+    - proofgate:triaged
+  follow_up:
+    - proofgate:needs-evidence
+  manual_review:
+    - proofgate:inconclusive
+
+rules:
+  reproduced:
+    action: triage
+
+  needs_information:
+    action: follow_up
+    message: |
+      ProofGate could not verify this report yet because required information was missing. This is not a finding that the report is false.
+
+      To help with verification, please add:
+      - a minimal runnable reproducer command or test, with the expected vulnerable exit code;
+      - the affected repository, base commit and candidate patch commit, if available;
+      - the digest-pinned container image that provides the runtime.
+
+      A maintainer will review once the evidence is available.
+
+  not_reproduced:
+    action: follow_up
+    message: |
+      ProofGate did not observe the claimed vulnerable signal under the recorded conditions. This does not mean the report is false; it means this reproducer did not demonstrate the behavior as run.
+
+      If you can, please add or clarify:
+      - a minimal reproducer command with the expected vulnerable exit code;
+      - exact steps, inputs and any required build or setup details;
+      - logs or output showing the claimed signal.
+
+      A maintainer will review any updated evidence.
+
+  inconclusive:
+    action: manual_review
