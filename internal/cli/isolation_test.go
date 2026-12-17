@@ -36,7 +36,7 @@ func TestVerifyIsolationGvisorProfile(t *testing.T) {
 			runner := newFakeRunner(func(call int, spec sandbox.Spec) (sandbox.Result, error) {
 				return fakeResult(1, "signal"), nil
 			})
-			args := append([]string{"verify", "--report", report, "--repo", repo, "--out", outDir}, tc.args...)
+			args := append([]string{"verify", "--use-report-image", "--report", report, "--repo", repo, "--out", outDir}, tc.args...)
 			code, stdout, stderr := runCLI(t, Deps{Runner: runner}, args...)
 			if code != ExitOK {
 				t.Fatalf("code=%d stderr=%s stdout=%s", code, stderr, stdout)
@@ -72,7 +72,7 @@ func TestVerifyIsolationDockerDefaultDoesNotPassRuntime(t *testing.T) {
 	runner := newFakeRunner(func(call int, spec sandbox.Spec) (sandbox.Result, error) {
 		return fakeResult(1, "signal"), nil
 	})
-	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--report", report, "--repo", repo, "--out", outDir)
+	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", outDir)
 	if code != ExitOK {
 		t.Fatalf("code=%d stderr=%s stdout=%s", code, stderr, stdout)
 	}
@@ -98,7 +98,7 @@ func TestVerifyIsolationGVisorFailClosed(t *testing.T) {
 			return fakeResult(1, "signal"), nil
 		})
 		runner.checkRuntimeErr = errors.New(`docker runtime "runsc" is not available on this daemon`)
-		code, _, stderr := runCLI(t, Deps{Runner: runner}, "verify",
+		code, _, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image",
 			"--report", report, "--repo", repo, "--out", outDir, "--isolation", "gvisor")
 		if code != ExitError {
 			t.Fatalf("code=%d, want %d; stderr=%s", code, ExitError, stderr)
@@ -117,7 +117,7 @@ func TestVerifyIsolationGVisorFailClosed(t *testing.T) {
 		chdirTemp(t)
 		repo, base, _ := newTestRepo(t)
 		report := writeTestReport(t, t.TempDir(), reportOptions{base: base, image: testImageDigest, runsSet: true, runs: 1})
-		code, _, stderr := runCLI(t, Deps{Runner: noRuntimeCheckRunner{}}, "verify",
+		code, _, stderr := runCLI(t, Deps{Runner: noRuntimeCheckRunner{}}, "verify", "--use-report-image",
 			"--report", report, "--repo", repo, "--isolation", "gvisor")
 		if code != ExitError || !strings.Contains(stderr, "refusing to fall back") {
 			t.Fatalf("code=%d stderr=%q", code, stderr)
@@ -127,7 +127,7 @@ func TestVerifyIsolationGVisorFailClosed(t *testing.T) {
 		cwd := chdirTemp(t)
 		repo, base, _ := newTestRepo(t)
 		report := writeTestReport(t, t.TempDir(), reportOptions{base: base, image: testImageDigest})
-		code, _, stderr := runCLI(t, Deps{Runner: newFakeRunner(nil)}, "verify",
+		code, _, stderr := runCLI(t, Deps{Runner: newFakeRunner(nil)}, "verify", "--use-report-image",
 			"--report", report, "--repo", repo, "--isolation", "firecracker")
 		if code != ExitError || !strings.Contains(stderr, "--isolation") {
 			t.Fatalf("invalid flag: code=%d stderr=%q", code, stderr)
@@ -135,7 +135,7 @@ func TestVerifyIsolationGVisorFailClosed(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(cwd, "proofgate.yml"), []byte("isolation: firecracker\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		code, _, stderr = runCLI(t, Deps{Runner: newFakeRunner(nil)}, "verify", "--report", report, "--repo", repo)
+		code, _, stderr = runCLI(t, Deps{Runner: newFakeRunner(nil)}, "verify", "--use-report-image", "--report", report, "--repo", repo)
 		if code != ExitError || !strings.Contains(stderr, "isolation") {
 			t.Fatalf("invalid config: code=%d stderr=%q", code, stderr)
 		}
@@ -165,7 +165,7 @@ func TestVerifyIsolationGVisorAppliesToAssistantSandbox(t *testing.T) {
 		}
 		return fakeResult(1, "signal"), nil
 	})
-	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify",
+	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image",
 		"--report", report, "--repo", repo, "--out", outDir, "--runs", "1", "--isolation", "gvisor",
 		"--assist", "--assist-policy", policyPath,
 		"--assist-endpoint", server.URL+"/chat", "--assist-model", "m", "--assist-key-file", keyPath,
@@ -200,7 +200,7 @@ func TestVerifyIsolationDockerRootless(t *testing.T) {
 		runner := newFakeRunner(func(call int, spec sandbox.Spec) (sandbox.Result, error) {
 			return fakeResult(1, "signal"), nil
 		})
-		code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify",
+		code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image",
 			"--report", report, "--repo", repo, "--out", outDir, "--isolation", "docker_rootless")
 		if code != ExitOK {
 			t.Fatalf("code=%d stderr=%s stdout=%s", code, stderr, stdout)
@@ -234,7 +234,7 @@ func TestVerifyIsolationDockerRootless(t *testing.T) {
 			return fakeResult(1, "signal"), nil
 		})
 		runner.checkRootlessErr = errors.New("docker daemon did not report rootless mode")
-		code, _, stderr := runCLI(t, Deps{Runner: runner}, "verify",
+		code, _, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image",
 			"--report", report, "--repo", repo, "--out", outDir, "--isolation", "docker_rootless")
 		if code != ExitError || !strings.Contains(stderr, "requires a rootless Docker daemon") || !strings.Contains(stderr, "never silently falls back") {
 			t.Fatalf("code=%d stderr=%q", code, stderr)
@@ -250,7 +250,7 @@ func TestVerifyIsolationDockerRootless(t *testing.T) {
 		chdirTemp(t)
 		repo, base, _ := newTestRepo(t)
 		report := writeTestReport(t, t.TempDir(), reportOptions{base: base, image: testImageDigest})
-		code, _, stderr := runCLI(t, Deps{Runner: noRuntimeCheckRunner{}}, "verify",
+		code, _, stderr := runCLI(t, Deps{Runner: noRuntimeCheckRunner{}}, "verify", "--use-report-image",
 			"--report", report, "--repo", repo, "--isolation", "docker_rootless")
 		if code != ExitError || !strings.Contains(stderr, "refusing to fall back to a rootful daemon") {
 			t.Fatalf("code=%d stderr=%q", code, stderr)
@@ -267,7 +267,7 @@ func TestVerifyIsolationOtherRuntime(t *testing.T) {
 		runner := newFakeRunner(func(call int, spec sandbox.Spec) (sandbox.Result, error) {
 			return fakeResult(1, "signal"), nil
 		})
-		code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify",
+		code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image",
 			"--report", report, "--repo", repo, "--out", outDir,
 			"--isolation", "other", "--container-runtime", "kata-runtime")
 		if code != ExitOK {
@@ -303,7 +303,7 @@ func TestVerifyIsolationOtherRuntime(t *testing.T) {
 		runner := newFakeRunner(func(call int, spec sandbox.Spec) (sandbox.Result, error) {
 			return fakeResult(1, "signal"), nil
 		})
-		code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify",
+		code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image",
 			"--report", report, "--repo", repo, "--out", filepath.Join(t.TempDir(), "bundle"))
 		if code != ExitOK {
 			t.Fatalf("code=%d stderr=%s stdout=%s", code, stderr, stdout)
@@ -330,7 +330,7 @@ func TestVerifyIsolationOtherRuntime(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				runner := newFakeRunner(nil)
 				runner.checkErr = errors.New("docker should not be called")
-				code, _, stderr := runCLI(t, Deps{Runner: runner}, append([]string{"verify", "--report", report, "--repo", repo}, tc.args...)...)
+				code, _, stderr := runCLI(t, Deps{Runner: runner}, append([]string{"verify", "--use-report-image", "--report", report, "--repo", repo}, tc.args...)...)
 				if code != ExitError || !strings.Contains(stderr, tc.want) {
 					t.Fatalf("code=%d stderr=%q, want %q", code, stderr, tc.want)
 				}
@@ -347,7 +347,7 @@ func TestVerifyIsolationOtherRuntime(t *testing.T) {
 			return fakeResult(1, "signal"), nil
 		})
 		runner.checkRuntimeErr = errors.New(`docker runtime "kata-runtime" is not available`)
-		code, _, stderr := runCLI(t, Deps{Runner: runner}, "verify",
+		code, _, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image",
 			"--report", report, "--repo", repo, "--out", filepath.Join(t.TempDir(), "bundle"), "--runs", "1")
 		if code != ExitError || !strings.Contains(stderr, "requested isolation \"other\"") || !strings.Contains(stderr, "kata-runtime") || !strings.Contains(stderr, "never silently falls back") {
 			t.Fatalf("runtime failure: code=%d stderr=%q", code, stderr)

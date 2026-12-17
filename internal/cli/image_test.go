@@ -230,7 +230,7 @@ func TestVerifyExplicitPullAndAllowBuildNetwork(t *testing.T) {
 			}, nil
 		}}
 		code, stdout, stderr := runCLI(t, Deps{Runner: runner, Images: images}, "verify",
-			"--report", report, "--repo", repo, "--pull", "--out", outDir)
+			"--report", report, "--repo", repo, "--image", repoRef, "--pull", "--out", outDir)
 		if code != ExitOK {
 			t.Fatalf("code=%d stderr=%s stdout=%s", code, stderr, stdout)
 		}
@@ -357,7 +357,7 @@ func TestVerifyImageSourceValidation(t *testing.T) {
 		chdirTemp(t)
 		repo, base, _ := newTestRepo(t)
 		report := writeTestReport(t, t.TempDir(), reportOptions{base: base})
-		code, _, stderr := runCLI(t, Deps{Runner: newFakeRunner(nil)}, "verify", "--report", report, "--repo", repo)
+		code, _, stderr := runCLI(t, Deps{Runner: newFakeRunner(nil)}, "verify", "--use-report-image", "--report", report, "--repo", repo)
 		if code != ExitNeedsInformation || !strings.Contains(stderr, "--dockerfile") {
 			t.Fatalf("code=%d stderr=%q", code, stderr)
 		}

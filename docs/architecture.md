@@ -134,10 +134,13 @@ Image sources are operator-supplied; report files cannot name host build paths
 or trigger builds. `internal/imagebuild.PlanSource` validates the source
 without invoking Docker and returns a plan:
 
-- **Prebuilt**: `subject.base_image` or `--image` must be digest-pinned
-  (`repo@sha256:<64 hex>` or a local `sha256:<64 hex>` image ID). No pull is
-  attempted unless `--pull` is passed explicitly.
-- **Explicit pull**: `--pull` requires `repo@sha256:<64 hex>` and runs
+- **Prebuilt**: `--image` must be digest-pinned (`repo@sha256:<64 hex>` or a
+  local `sha256:<64 hex>` image ID). No pull is attempted unless `--pull` is
+  passed explicitly. The report is untrusted, so its `subject.base_image` is
+  ignored unless the operator passes `--use-report-image`; that image must
+  already exist locally, is never pulled, and the bundle records a limitation
+  saying the report chose the sandbox image.
+- **Explicit pull**: `--pull` requires `--image repo@sha256:<64 hex>` and runs
   `docker pull <pinned>`. The pull output is bounded and stored as a redacted
   `logs/build.log` artifact; the requested digest is recorded.
 - **Dockerfile**: `--dockerfile FILE` with optional `--build-context DIR`
@@ -398,7 +401,7 @@ and `bundle.md`, and writes `bundle.json` last as the commit point.
 ## CLI and exit codes
 
 ```text
-proofgate verify --report FILE [--repo DIR] [--image REF] [--pull]
+proofgate verify --report FILE [--repo DIR] [--image REF] [--pull] [--use-report-image]
                 [--dockerfile FILE] [--build-context DIR]
                 [--compose-file FILE] [--compose-service NAME]
                 [--devcontainer PATH] [--allow-build-network]

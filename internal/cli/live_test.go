@@ -39,7 +39,7 @@ func TestLiveCLIVerify(t *testing.T) {
 			t.Fatalf("keygen exit=%d stdout=%s stderr=%s", code, keyOut, keyErr)
 		}
 		outDir := filepath.Join(t.TempDir(), "signed-bundle")
-		code, stdout, stderr := runCLI(t, Deps{}, "verify",
+		code, stdout, stderr := runCLI(t, Deps{}, "verify", "--use-report-image",
 			"--report", report,
 			"--repo", repo,
 			"--out", outDir,
@@ -108,7 +108,7 @@ func TestLiveCLIVerify(t *testing.T) {
 			command: []string{"sh", "-c", "exit 0"},
 		})
 		outDir := filepath.Join(t.TempDir(), "not-reproduced")
-		code, stdout, stderr := runCLI(t, Deps{}, "verify", "--report", report, "--repo", repo, "--out", outDir)
+		code, stdout, stderr := runCLI(t, Deps{}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", outDir)
 		if code != ExitNotReproduced {
 			t.Fatalf("verify exit=%d, want %d\nstderr:\n%s\nstdout (tail):\n%s", code, ExitNotReproduced, stderr, lastLines(stdout, 20))
 		}
@@ -139,7 +139,7 @@ func TestLiveCLIVerify(t *testing.T) {
 			t.Fatal(err)
 		}
 		outDir := filepath.Join(t.TempDir(), "timeout")
-		code, stdout, stderr := runCLI(t, Deps{}, "verify", "--report", report, "--repo", repo, "--out", outDir, "--config", cfgPath)
+		code, stdout, stderr := runCLI(t, Deps{}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", outDir, "--config", cfgPath)
 		if code != ExitInconclusive {
 			t.Fatalf("verify exit=%d, want %d\nstderr:\n%s\nstdout (tail):\n%s", code, ExitInconclusive, stderr, lastLines(stdout, 20))
 		}

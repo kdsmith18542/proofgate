@@ -19,8 +19,13 @@ again, uploads the artifact and posts the opt-in comment.
   sandbox, so the action never executes a reproducer on the runner host.
 - The workflow must check out the target repository with enough history for the
   claimed `base_commit`/`head_commit` (use `fetch-depth: 0`).
+- Choose the sandbox image with the `image` input. The report's
+  `subject.base_image` (including one taken from an issue body with
+  `event-issue: true`) is ignored unless you set `use-report-image: true`;
+  that image must already be on the runner, is never pulled, and the bundle
+  records a limitation. Don't enable it for reports anyone can file.
 - The image must already exist on the runner unless you explicitly opt in to
-  `pull: true` (digest-pinned `repo@sha256:...` only) or supply one operator-
+  `pull: true` (needs `image` as digest-pinned `repo@sha256:...`) or supply one operator-
   supplied build source: `dockerfile` (+ optional `build-context`),
   `compose-file` (+ `compose-service` when needed) or `devcontainer`. The action
   never pulls implicitly. Builds run with network disabled for `RUN` steps by
