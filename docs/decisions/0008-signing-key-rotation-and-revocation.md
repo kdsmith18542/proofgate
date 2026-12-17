@@ -53,4 +53,6 @@ the signature block and must not change for local trust-list management.
   lists as carefully as public keys.
 - HSM storage, timestamping/transparency logs, automatic re-signing and
   cosign/Sigstore remain out of scope. All new paths are local and tested with
-  generated Ed25519/hybrid keys; no schema change occurs.
+  generated Ed25519/hybrid keys; no schema change occurs. Validated locally
+  with `go test -race ./...`, `go vet ./...`, `gofmt -l .` and CI run
+  `49941137688` (both jobs passed on `main`).

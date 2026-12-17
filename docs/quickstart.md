@@ -17,7 +17,8 @@ the manual walkthrough below explains each step.
 > below. Optional assistant completion is covered by mocked-endpoint and
 > fake-sandbox tests (CI run `49893143807`); CI makes no real external model
 > call. The optional gVisor isolation profile is covered by fake-Docker/runner
-> tests; no live gVisor runtime is installed in CI. The current
+> tests; no live gVisor runtime is installed in CI (latest full CI pass:
+> `49941137688`). The current
 > Windows 10 1909 host cannot run Docker
 > Desktop without an OS update and elevation, so the exact commands below were
 > not run on this host; use a supported Docker host or CI. If Docker is

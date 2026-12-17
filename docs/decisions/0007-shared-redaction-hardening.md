@@ -49,3 +49,5 @@ yet implemented.
   patterns is additive within bundle schema 0.1.0.
 - The redactor is shared rather than duplicated, lowering drift risk; future
   secret formats can be added in one place with tests.
+- Validated locally with `go test -race ./...`, `go vet ./...`, `gofmt -l .`
+  and CI run `49941137688` (both jobs passed on `main`).
