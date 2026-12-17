@@ -160,6 +160,7 @@ func printBundleUsage(w io.Writer) {
 	fmt.Fprint(w, `Usage:
   proofgate bundle verify --bundle FILE [--public-key FILE ...]
                          [--revoked-key-id HEX ...] [--revoked-keys-file FILE]
+                         [--allow-missing-artifacts]
 
 Validates an evidence bundle against schema 0.1.0, recomputes its
 deterministic bundle_id, and — when --public-key is supplied — requires and
@@ -167,9 +168,19 @@ verifies its signature (Ed25519, or hybrid Ed25519 + ML-DSA-65 where both
 components must verify). Multiple --public-key flags are supported for key
 rotation: every supplied key is validated, the signature scheme must match,
 and a supplied key is never tried across schemes. Without a public key, the
-signature (if any) is reported as NOT verified. Exit 0 means schema/bundle-ID
-consistency checks passed (and the signature was verified when a key was
-supplied); 1 means verification failed.
+signature (if any) is reported as NOT verified.
+
+Every artifact declared in the bundle (the run logs, build.log, assist.log)
+is then checked against the file at the same relative path beside
+bundle.json: its SHA-256 and size must match the bundle, and paths may not
+escape the bundle directory (including through symlinks). An edited, swapped
+or truncated log fails verification. A missing artifact file also fails,
+unless --allow-missing-artifacts is passed, in which case it is reported as
+NOT checked.
+
+Exit 0 means schema/bundle-ID consistency checks and artifact file checks
+passed (and the signature was verified when a key was supplied); 1 means
+verification failed.
 
 Revocation is fail-closed and applies only with --public-key: a bundle whose
 signature key_id is revoked, or whose signature verifies with a supplied key
@@ -188,6 +199,11 @@ Flags:
                        Text file of revoked key ids, one 64-lowercase-hex id
                        per line; blank lines and # comments are ignored.
                        Requires at least one --public-key.
+  --allow-missing-artifacts
+                       Warn instead of failing when an artifact file is absent
+                       beside bundle.json (for example when only bundle.json
+                       was shared). Files that are present are still checked;
+                       a mismatch always fails.
   -h, --help           Show this help.
 `)
 }

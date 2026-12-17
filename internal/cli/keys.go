@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"proofgate/internal/evidence"
 	"proofgate/internal/model"
@@ -148,10 +149,12 @@ func runBundleVerify(args []string, stdout, stderr io.Writer) int {
 	var publicKeyPaths repeatedStringFlag
 	var revokedKeyFlagIDs repeatedStringFlag
 	revokedKeysFile := ""
+	allowMissingArtifacts := false
 	fs.StringVar(&bundlePath, "bundle", "", "path to bundle.json (required)")
 	fs.Var(&publicKeyPaths, "public-key", "public key PEM (repeatable for rotation; Ed25519 or hybrid Ed25519 + ML-DSA-65)")
 	fs.Var(&revokedKeyFlagIDs, "revoked-key-id", "revoked 64-hex key id (repeatable; requires --public-key)")
 	fs.StringVar(&revokedKeysFile, "revoked-keys-file", "", "file of revoked key ids, one 64-hex id per line (# comments allowed)")
+	fs.BoolVar(&allowMissingArtifacts, "allow-missing-artifacts", false, "warn instead of failing when an artifact file (e.g. a run log) is absent beside bundle.json; files that are present are still checked")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return ExitOK
@@ -199,6 +202,16 @@ func runBundleVerify(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "proofgate bundle verify: FAILED: %v\n", err)
 		return ExitError
 	}
+	artifactCheck, err := evidence.VerifyArtifactFiles(filepath.Dir(bundlePath), bundle.Artifacts)
+	if err != nil {
+		fmt.Fprintf(stderr, "proofgate bundle verify: FAILED: %v\n", err)
+		return ExitError
+	}
+	if len(artifactCheck.Missing) > 0 && !allowMissingArtifacts {
+		fmt.Fprintf(stderr, "proofgate bundle verify: FAILED: %d artifact file(s) declared in the bundle are missing beside %s: %s (pass --allow-missing-artifacts to verify only the files that are present)\n",
+			len(artifactCheck.Missing), bundlePath, strings.Join(artifactCheck.Missing, ", "))
+		return ExitError
+	}
 
 	fmt.Fprintf(stdout, "Bundle: %s\nVerdict: %s\nBundle ID: %s\n", bundlePath, bundle.Verdict, bundle.BundleID)
 	if len(parsedKeys) > 0 {
@@ -213,6 +226,10 @@ func runBundleVerify(args []string, stdout, stderr io.Writer) int {
 	} else {
 		fmt.Fprintln(stdout, "Consistency: schema valid, bundle_id matches contents")
 		fmt.Fprintln(stdout, "Signature: none (unsigned bundle)")
+	}
+	fmt.Fprintf(stdout, "Artifacts: %d of %d file(s) match the bundle's SHA-256 and size\n", len(artifactCheck.Verified), len(bundle.Artifacts))
+	if len(artifactCheck.Missing) > 0 {
+		fmt.Fprintf(stderr, "WARNING: %d artifact file(s) are missing and were NOT checked: %s\n", len(artifactCheck.Missing), strings.Join(artifactCheck.Missing, ", "))
 	}
 	return ExitOK
 }
