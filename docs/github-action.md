@@ -248,10 +248,11 @@ is a runnable caller for this repository:
   issue by number with `event-issue: true`; `comment` defaults to `false`.
 - Labeling an issue `proofgate:verify` triggers the same job with
   `event-issue: true` and the opt-in comment enabled.
-- It pulls `alpine:3.20`, pins the resulting digest, checks out full history,
-  and runs the local `./` action. A demo issue body chooses a base commit that
-  lacks `action.yml` and a head commit that contains it, so the recipe
-  fails-before/passes-after.
+- It pulls `public.ecr.aws/docker/library/alpine:3.20` (the official Docker Hub
+  Alpine image mirrored on public ECR), pins the resulting digest, checks out
+  full history, and runs the local `./` action. A demo issue body chooses a base
+  commit that lacks `action.yml` and a head commit that contains it, so the
+  recipe fails-before/passes-after.
 
 Do not reuse the demo issue as a real vulnerability report: it is synthetic and
 the recipe only checks for the presence of an action file.

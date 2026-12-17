@@ -489,11 +489,15 @@ func TestRunCleanupFailureIsReported(t *testing.T) {
 }
 
 func TestRunDockerExit125IsRunnerError(t *testing.T) {
-	f := &fakeDocker{runExit: 125, runStdout: "Error response from daemon: No such image"}
+	const canary = "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	f := &fakeDocker{runExit: 125, runStdout: "Error response from daemon: No such image token=" + canary}
 	r := NewDocker(&Options{Command: f.command})
 	res, err := r.Run(context.Background(), baseSpec(t))
 	if err == nil || !strings.Contains(err.Error(), "exit 125") {
 		t.Fatalf("error = %v, want Docker exit 125 error", err)
+	}
+	if strings.Contains(err.Error(), canary) || !strings.Contains(err.Error(), "[REDACTED]") {
+		t.Fatalf("runner error was not redacted: %v", err)
 	}
 	if res.ExitCode != 125 {
 		t.Fatalf("result exit = %d, want 125", res.ExitCode)

@@ -10,9 +10,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"proofgate/internal/evidence"
 	"proofgate/internal/model"
 	"proofgate/internal/recipe"
+	"proofgate/internal/redact"
 	"proofgate/internal/sandbox"
 )
 
@@ -104,13 +104,13 @@ func (l *boundedLog) bytes() []byte {
 }
 
 func redactedText(data []byte) string {
-	out, _ := evidence.RedactLog(data)
+	out, _ := redact.Log(data)
 	return string(out)
 }
 
 func redactedString(s string) string {
-	out, _ := evidence.RedactLog([]byte(s))
-	return string(out)
+	out, _ := redact.String(s)
+	return out
 }
 
 // truncateUTF8Tail returns a valid UTF-8 suffix of s of at most max bytes.
@@ -462,7 +462,7 @@ func Complete(ctx context.Context, client *Client, runner Runner, req Request, m
 			}
 			log.addf("step %d: command result exit_code=%d timed_out=%t duration_ms=%d log_truncated=%t",
 				steps, result.ExitCode, result.TimedOut, result.DurationMS, result.LogTruncated)
-			redactedOutput, _ := evidence.RedactLog(result.Log)
+			redactedOutput, _ := redact.Log(result.Log)
 			outputText := truncateUTF8Tail(string(redactedOutput), maxCommandOutputForModel)
 			outputCut := len(redactedOutput) > maxCommandOutputForModel || result.LogTruncated
 			if outputText != "" {

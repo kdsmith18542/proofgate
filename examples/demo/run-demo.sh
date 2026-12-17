@@ -38,9 +38,10 @@ fi
 if [ -n "${PROOFGATE_DEMO_IMAGE:-}" ]; then
   image="$PROOFGATE_DEMO_IMAGE"
 else
-  echo "demo: pulling alpine:3.20 to resolve an immutable digest (set PROOFGATE_DEMO_IMAGE to avoid this)"
-  docker pull alpine:3.20 >/dev/null
-  image="$(docker image inspect --format '{{index .RepoDigests 0}}' alpine:3.20)"
+  demo_image_ref="public.ecr.aws/docker/library/alpine:3.20"
+  echo "demo: pulling $demo_image_ref to resolve an immutable digest (set PROOFGATE_DEMO_IMAGE to avoid this)"
+  docker pull "$demo_image_ref" >/dev/null
+  image="$(docker image inspect --format '{{index .RepoDigests 0}}' "$demo_image_ref")"
 fi
 case "$image" in
   *@sha256:*) ;;

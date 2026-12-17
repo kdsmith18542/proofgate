@@ -49,8 +49,8 @@ appears below.
 On a Docker-capable host you can run the same opt-in live tests used by CI:
 
 ```sh
-docker pull alpine:3.20
-PROOFGATE_LIVE_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' alpine:3.20)"
+docker pull public.ecr.aws/docker/library/alpine:3.20
+PROOFGATE_LIVE_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' public.ecr.aws/docker/library/alpine:3.20)"
 PROOFGATE_LIVE_IMAGE="$PROOFGATE_LIVE_IMAGE" go test -p 1 -v ./internal/sandbox ./internal/cli -run 'TestLive' -timeout 8m
 ```
 
@@ -77,8 +77,9 @@ the signature verifies.
 
 The script uses an existing digest-pinned image when
 `PROOFGATE_DEMO_IMAGE=alpine@sha256:...` is set; otherwise the demo script
-externally pulls `alpine:3.20` to resolve its digest. ProofGate itself does not
-pull implicitly. The GitHub Actions Docker live-checks job runs this script on
+externally pulls the official Alpine image from the public ECR mirror
+(`public.ecr.aws/docker/library/alpine:3.20`) to resolve its digest. ProofGate
+itself does not pull implicitly. The GitHub Actions Docker live-checks job runs this script on
 a clean `ubuntu-latest` runner, and also exercises explicit Dockerfile/Compose/
 devcontainer image builds. See [the demo README](../examples/demo/README.md)
 for the synthetic defect and files.
@@ -141,12 +142,14 @@ must not need to write inside `/workspace`; `/tmp` is a writable bounded tmpfs.
 
 ## 3. Choose a digest-pinned local image
 
-The image must provide `/bin/sh`. If `alpine:3.20` is not present locally,
-pull it explicitly (this is the operator's network action, not ProofGate's):
+The image must provide `/bin/sh`. If the Alpine image is not present locally,
+pull it explicitly (this is the operator's network action, not ProofGate's).
+The examples use the official Docker Hub image mirrored on public ECR to avoid
+anonymous Docker Hub rate limits:
 
 ```sh
-docker pull alpine:3.20
-IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' alpine:3.20)"
+docker pull public.ecr.aws/docker/library/alpine:3.20
+IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' public.ecr.aws/docker/library/alpine:3.20)"
 echo "$IMAGE"
 ```
 
@@ -279,6 +282,12 @@ verified. A `bundle_id` is a content identifier, not authenticity: anyone can
 edit an unsigned bundle and recompute it. Authenticity requires a trusted
 public key.
 
+During key rotation, pass both old and new public keys (repeat
+`--public-key`). To reject bundles signed by a compromised key, add
+`--revoked-key-id <64-lowercase-hex-id>` or `--revoked-keys-file FILE` along
+with the trusted public key(s); revocation flags require at least one
+`--public-key` and fail closed. See [signatures.md](signatures.md#key-rotation-and-revocation-pg-111).
+
 The example bundle shipped in [`examples/`](../examples/README.md) can be
 checked without Docker:
 
@@ -405,6 +414,17 @@ Behavior:
   identity; custom runtimes are operator-registered. These paths are
   unit-tested with a fake Docker CLI; validate them on your host before relying
   on them.
+
+On a host with a stronger backend installed, run the opt-in live isolation
+check (skipped unless the environment variables are set):
+
+```sh
+# Requires PROOFGATE_LIVE_IMAGE to be a local digest-pinned image.
+PROOFGATE_LIVE_IMAGE="$IMAGE" PROOFGATE_LIVE_ISOLATION=gvisor \
+  go test -p 1 -v ./internal/sandbox -run TestLiveStrongerIsolation
+# Other profiles: docker_rootless, docker, other (with
+# PROOFGATE_LIVE_CONTAINER_RUNTIME=kata-runtime).
+```
 
 ## Exit codes
 

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"proofgate/internal/model"
+	"proofgate/internal/redact"
 )
 
 const (
@@ -11,7 +12,7 @@ const (
 	DefaultLogExcerptBytes = 4096
 
 	// RedactedPlaceholder replaces recognised secrets in stored logs.
-	RedactedPlaceholder = "[REDACTED]"
+	RedactedPlaceholder = redact.Placeholder
 
 	// TruncationMarker is appended to a stored log when the runner reported
 	// that the log was truncated. It is followed by a newline. The exact text

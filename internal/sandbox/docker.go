@@ -21,7 +21,13 @@ import (
 	"unicode/utf8"
 
 	"proofgate/internal/imagepin"
+	"proofgate/internal/redact"
 )
+
+func sanitizeMessage(msg string) string {
+	out, _ := redact.String(msg)
+	return out
+}
 
 // Options configures a DockerRunner. The zero value uses the "docker" binary
 // on PATH, exec.CommandContext, and a 10 second Check timeout.
@@ -86,7 +92,7 @@ func (r *DockerRunner) Check(ctx context.Context) (Info, error) {
 		if msg == "" {
 			msg = err.Error()
 		}
-		return Info{}, fmt.Errorf("docker CLI or daemon unavailable: %s", msg)
+		return Info{}, fmt.Errorf("docker CLI or daemon unavailable: %s", sanitizeMessage(msg))
 	}
 	var server struct {
 		Version string `json:"Version"`
@@ -131,7 +137,7 @@ func (r *DockerRunner) CheckRuntime(ctx context.Context, runtimeName string) err
 		if msg == "" {
 			msg = err.Error()
 		}
-		return fmt.Errorf("docker runtime check failed: %s", msg)
+		return fmt.Errorf("docker runtime check failed: %s", sanitizeMessage(msg))
 	}
 	raw := strings.TrimSpace(stdout.String())
 	var runtimes map[string]json.RawMessage
@@ -179,7 +185,7 @@ func (r *DockerRunner) CheckRootless(ctx context.Context) error {
 		if msg == "" {
 			msg = err.Error()
 		}
-		return fmt.Errorf("docker rootless check failed: %s", msg)
+		return fmt.Errorf("docker rootless check failed: %s", sanitizeMessage(msg))
 	}
 	raw := strings.TrimSpace(stdout.String())
 	var options []string
@@ -273,7 +279,7 @@ func (r *DockerRunner) Run(ctx context.Context, spec Spec) (Result, error) {
 		if msg == "" {
 			msg = runErr.Error()
 		}
-		return result, fmt.Errorf("start docker CLI %q: %v: %s", r.binary, runErr, msg)
+		return result, fmt.Errorf("start docker CLI %q: %v: %s", r.binary, runErr, sanitizeMessage(msg))
 	}
 
 	result.ExitCode = exitErr.ExitCode()
@@ -285,7 +291,7 @@ func (r *DockerRunner) Run(ctx context.Context, spec Spec) (Result, error) {
 		if msg == "" {
 			msg = runErr.Error()
 		}
-		return result, fmt.Errorf("docker run failed before the recipe completed (exit 125): %s", msg)
+		return result, fmt.Errorf("docker run failed before the recipe completed (exit 125): %s", sanitizeMessage(msg))
 	}
 	if result.ExitCode < 0 {
 		// Killed by a signal without a normal exit status. --rm cleanup still
@@ -318,7 +324,7 @@ func (r *DockerRunner) removeContainer(name string) error {
 		if msg == "" {
 			msg = err.Error()
 		}
-		return fmt.Errorf("docker rm -f %s: %s", name, msg)
+		return fmt.Errorf("docker rm -f %s: %s", name, sanitizeMessage(msg))
 	}
 	return nil
 }

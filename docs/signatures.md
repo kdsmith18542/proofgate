@@ -1,6 +1,6 @@
 # Signatures and key formats
 
-**Status:** implemented (PG-106, PG-109) · **Updated:** 2026-12-16
+**Status:** implemented (PG-106, PG-109, PG-111) · **Updated:** 2026-12-16
 
 Signing is optional. A sealed bundle is valid without a signature, but a
 `bundle_id` is only a content identifier: anyone can edit an unsigned bundle
@@ -115,6 +115,67 @@ accepts either private-key file; its built-in consistency step calls
 `bundle verify` without a public key, so authenticity still requires running
 `bundle verify --public-key` with a trusted key.
 
+## Key rotation and revocation (PG-111)
+
+`bundle verify` accepts repeatable `--public-key FILE` flags so verifiers can
+trust an old and a new key during a rotation window:
+
+```sh
+proofgate bundle verify --bundle out/bundle.json \
+  --public-key keys/old/ed25519-public.pem \
+  --public-key keys/new/ed25519-public.pem
+```
+
+Rotation behavior is fail-closed:
+
+- Every supplied key file is parsed and validated before verification; a
+  malformed key in the set fails the whole verification even if another key
+  would match.
+- If the signature block carries `key_id`, only supplied keys whose computed
+  key ID equals it are considered. If `key_id` is absent, only supplied keys
+  with the same signature scheme are tried. Cross-scheme keys are never tried,
+  and each trusted key still passes the normal scheme, key-id and signature
+  checks (hybrid still requires both components).
+- The output reports the key ID of the key that actually verified. With no
+  `--public-key`, behavior is unchanged (consistency only; signature NOT
+  verified), and an unsigned bundle is still rejected whenever a key is
+  supplied.
+- A single key and no revocation list uses the original single-key path
+  unchanged.
+
+For rotation: generate the new key in a new directory (`keygen` refuses to
+overwrite existing files), sign new bundles with it, verify with both old and
+new `--public-key` flags during the transition, then remove the old public key
+from verifier trust sets. Existing bundles are not re-signed automatically.
+
+Revocation is also an operator-supplied trust input and requires at least one
+`--public-key`:
+
+```sh
+proofgate bundle verify --bundle out/bundle.json \
+  --public-key keys/new/ed25519-public.pem \
+  --revoked-key-id <64-lowercase-hex-key-id>
+
+proofgate bundle verify --bundle out/bundle.json \
+  --public-key keys/new/ed25519-public.pem \
+  --revoked-keys-file revoked-keys.txt
+```
+
+- `--revoked-key-id HEX` is repeatable. `--revoked-keys-file FILE` is a
+  bounded regular text file with one 64-lowercase-hex key ID per line; blank
+  lines and lines starting with `#` are ignored. Malformed entries, missing
+  files and revocation flags without `--public-key` fail closed.
+- A bundle is rejected if its signature block `key_id` is revoked, or if the
+  supplied key that verifies the signature has a computed key ID that is
+  revoked (this also covers signatures whose `key_id` was omitted). A revoked
+  key is never reported as verified.
+- Revocation lists are not embedded in bundles, propagated automatically or
+  signed by ProofGate; distribute and protect them like trusted public keys.
+  Revoking a key does not rewrite old bundles, and a verifier that is not given
+  the revocation list cannot know the key was revoked.
+- Trust and revocation lists remain local CLI inputs; verification performs no
+  network/transparency-log lookup.
+
 ## Post-quantum rationale and scope
 
 The hybrid scheme exists so ProofGate bundles can remain verifiable if
@@ -143,8 +204,11 @@ Scope and limits:
   primitive. It is pinned in `go.mod`/`go.sum`; review and update it like any
   other dependency. The core verification path still uses no network, no LLM
   and no host execution.
-- Out of scope: cosign/Sigstore backends, key rotation/revocation, HSM
-  storage, timestamping/transparency logs and automatic re-signing.
+- Local key rotation (multiple `--public-key` files) and revocation lists
+  (`--revoked-key-id`/`--revoked-keys-file`) are implemented as described
+  above. Out of scope: cosign/Sigstore backends, HSM storage, timestamping/
+  transparency logs, automatic re-signing and automatic trust/revocation
+  distribution.
 - A valid signature proves integrity of the signed bundle content and
   possession of the private key. It does not by itself prove the claim or that
   the signer is trustworthy; see [threat-model.md](threat-model.md).

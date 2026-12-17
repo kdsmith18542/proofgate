@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"proofgate/internal/imagepin"
+	"proofgate/internal/redact"
 )
 
 const (
@@ -211,10 +212,11 @@ func (r *DockerResolver) runCLI(ctx context.Context, what string, args []string)
 }
 
 func errorTail(log []byte, max int) string {
-	if len(log) > max {
-		log = log[len(log)-max:]
+	redacted, _ := redact.Log(log)
+	if len(redacted) > max {
+		redacted = redacted[len(redacted)-max:]
 	}
-	return strings.TrimSpace(strings.ToValidUTF8(string(log), "\uFFFD"))
+	return strings.TrimSpace(strings.ToValidUTF8(string(redacted), "\uFFFD"))
 }
 
 // limitedBuffer stores at most limit bytes and discards the rest while still

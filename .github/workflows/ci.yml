@@ -44,9 +44,13 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Pull test image and pin its digest
+        env:
+          # Public ECR mirrors the official Docker Hub alpine image and avoids
+          # anonymous Docker Hub pull rate limits on shared GitHub runner IPs.
+          TEST_IMAGE: public.ecr.aws/docker/library/alpine:3.20
         run: |
-          docker pull alpine:3.20
-          image="$(docker image inspect --format '{{index .RepoDigests 0}}' alpine:3.20)"
+          docker pull "$TEST_IMAGE"
+          image="$(docker image inspect --format '{{index .RepoDigests 0}}' "$TEST_IMAGE")"
           test -n "$image"
           echo "image=$image"
           echo "PROOFGATE_LIVE_IMAGE=$image" >> "$GITHUB_ENV"

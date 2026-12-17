@@ -161,6 +161,78 @@ echo NETWORK_BLOCKED
 	})
 }
 
+// TestLiveStrongerIsolation is an opt-in host check for the isolation profiles
+// that cannot be installed on the standard CI runner. It requires
+// PROOFGATE_LIVE_IMAGE and PROOFGATE_LIVE_ISOLATION (docker, docker_rootless,
+// gvisor or other). For other, PROOFGATE_LIVE_CONTAINER_RUNTIME must name a
+// runtime registered with the Docker daemon (for example kata-runtime).
+func TestLiveStrongerIsolation(t *testing.T) {
+	profile := os.Getenv("PROOFGATE_LIVE_ISOLATION")
+	if profile == "" {
+		t.Skip("PROOFGATE_LIVE_ISOLATION is not set; live stronger-isolation checks are opt-in")
+	}
+	image := os.Getenv("PROOFGATE_LIVE_IMAGE")
+	if image == "" {
+		t.Skip("PROOFGATE_LIVE_IMAGE is not set; live Docker tests are opt-in")
+	}
+	runner := NewDocker(nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if _, err := runner.Check(ctx); err != nil {
+		t.Fatalf("Docker is required for live isolation test but Check failed: %v", err)
+	}
+	spec := Spec{
+		ImageRef:      image,
+		Command:       []string{"sh", "-c", "printf stronger-isolation-ok"},
+		WorkingDir:    "/workspace",
+		SnapshotDir:   liveSnapshot(t),
+		Limits:        model.Limits{TimeoutSeconds: 20, MemoryMB: 128, CPUMillis: 500},
+		PidsLimit:     64,
+		TmpfsMB:       32,
+		LogLimitBytes: 128 << 10,
+	}
+	switch profile {
+	case "docker":
+	case "gvisor":
+		if err := runner.CheckRuntime(ctx, "runsc"); err != nil {
+			t.Fatalf("gvisor requires runsc: %v", err)
+		}
+		spec.Runtime = "runsc"
+	case "docker_rootless":
+		if err := runner.CheckRootless(ctx); err != nil {
+			t.Fatalf("docker_rootless requires a rootless daemon: %v", err)
+		}
+	case "other":
+		runtimeName := os.Getenv("PROOFGATE_LIVE_CONTAINER_RUNTIME")
+		if runtimeName == "" {
+			t.Fatal("PROOFGATE_LIVE_CONTAINER_RUNTIME is required for PROOFGATE_LIVE_ISOLATION=other")
+		}
+		if err := runner.CheckRuntime(ctx, runtimeName); err != nil {
+			t.Fatalf("container runtime %q is unavailable: %v", runtimeName, err)
+		}
+		spec.Runtime = runtimeName
+	default:
+		t.Fatalf("unsupported PROOFGATE_LIVE_ISOLATION %q (want docker, docker_rootless, gvisor or other)", profile)
+	}
+	res, err := runner.Run(ctx, spec)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.ExitCode != 0 || res.TimedOut || !strings.Contains(string(res.Log), "stronger-isolation-ok") {
+		t.Fatalf("isolation run exit=%d timedout=%t log=%q", res.ExitCode, res.TimedOut, res.Log)
+	}
+	t.Cleanup(func() {
+		out, err := exec.Command("docker", "ps", "-a", "--filter", "label=proofgate.managed=true", "--format", "{{.Names}}").Output()
+		if err != nil {
+			return
+		}
+		for _, name := range strings.Fields(string(out)) {
+			_ = exec.Command("docker", "rm", "-f", name).Run()
+		}
+	})
+	liveWaitForNoContainers(t)
+}
+
 func liveSnapshot(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()

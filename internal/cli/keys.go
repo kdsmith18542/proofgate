@@ -145,9 +145,13 @@ func runBundleVerify(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	fs.Usage = func() { printBundleUsage(fs.Output()) }
 	bundlePath := ""
-	publicKeyPath := ""
+	var publicKeyPaths repeatedStringFlag
+	var revokedKeyFlagIDs repeatedStringFlag
+	revokedKeysFile := ""
 	fs.StringVar(&bundlePath, "bundle", "", "path to bundle.json (required)")
-	fs.StringVar(&publicKeyPath, "public-key", "", "public key PEM (Ed25519 or hybrid Ed25519 + ML-DSA-65)")
+	fs.Var(&publicKeyPaths, "public-key", "public key PEM (repeatable for rotation; Ed25519 or hybrid Ed25519 + ML-DSA-65)")
+	fs.Var(&revokedKeyFlagIDs, "revoked-key-id", "revoked 64-hex key id (repeatable; requires --public-key)")
+	fs.StringVar(&revokedKeysFile, "revoked-keys-file", "", "file of revoked key ids, one 64-hex id per line (# comments allowed)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return ExitOK
@@ -160,30 +164,49 @@ func runBundleVerify(args []string, stdout, stderr io.Writer) int {
 	if bundlePath == "" {
 		return usageError(stderr, "bundle verify requires --bundle FILE")
 	}
+	if (len(revokedKeyFlagIDs) > 0 || revokedKeysFile != "") && len(publicKeyPaths) == 0 {
+		return usageError(stderr, "bundle verify: --revoked-key-id and --revoked-keys-file require at least one --public-key")
+	}
 	data, err := os.ReadFile(bundlePath)
 	if err != nil {
 		return usageError(stderr, "read bundle: %v", err)
 	}
-	var parsedKey *evidence.VerificationKey
-	if publicKeyPath != "" {
-		pub, readErr := os.ReadFile(publicKeyPath)
+	parsedKeys := make([]*evidence.VerificationKey, 0, len(publicKeyPaths))
+	for _, keyPath := range publicKeyPaths {
+		pub, readErr := os.ReadFile(keyPath)
 		if readErr != nil {
-			return usageError(stderr, "read public key: %v", readErr)
+			return usageError(stderr, "read public key %s: %v", keyPath, readErr)
 		}
-		parsedKey, err = evidence.ParseVerificationKeyPEM(pub)
+		key, parseErr := evidence.ParseVerificationKeyPEM(pub)
+		if parseErr != nil {
+			return usageError(stderr, "public key %s: %v", keyPath, parseErr)
+		}
+		parsedKeys = append(parsedKeys, key)
+	}
+	var revokedFileIDs []string
+	if revokedKeysFile != "" {
+		revokedFileIDs, err = loadRevokedKeysFile(revokedKeysFile)
 		if err != nil {
-			return usageError(stderr, "public key: %v", err)
+			return usageError(stderr, "bundle verify: %v", err)
 		}
 	}
-	bundle, err := evidence.VerifyBundleJSONWithKey(data, parsedKey)
+	revokedIDs, err := combineRevokedKeyIDs(revokedKeyFlagIDs, revokedFileIDs)
+	if err != nil {
+		return usageError(stderr, "bundle verify: %v", err)
+	}
+	bundle, verifiedKey, err := evidence.VerifyBundleJSONWithKeys(data, parsedKeys, revokedIDs)
 	if err != nil {
 		fmt.Fprintf(stderr, "proofgate bundle verify: FAILED: %v\n", err)
 		return ExitError
 	}
 
 	fmt.Fprintf(stdout, "Bundle: %s\nVerdict: %s\nBundle ID: %s\n", bundlePath, bundle.Verdict, bundle.BundleID)
-	if parsedKey != nil {
-		fmt.Fprintf(stdout, "Consistency: schema valid, bundle_id matches contents\nSignature: VERIFIED (%s, key id %s)\n", displaySignatureScheme(bundle.Signature.Scheme), bundle.Signature.KeyID)
+	if len(parsedKeys) > 0 {
+		keyID := bundle.Signature.KeyID
+		if verifiedKey != nil {
+			keyID = verifiedKey.KeyID()
+		}
+		fmt.Fprintf(stdout, "Consistency: schema valid, bundle_id matches contents\nSignature: VERIFIED (%s, key id %s)\n", displaySignatureScheme(bundle.Signature.Scheme), keyID)
 	} else if bundle.Signature != nil {
 		fmt.Fprintln(stdout, "Consistency: schema valid, bundle_id matches contents")
 		fmt.Fprintf(stderr, "WARNING: this bundle carries a signature (%s), but no --public-key was supplied; the signature was NOT verified.\n", displaySignatureScheme(bundle.Signature.Scheme))

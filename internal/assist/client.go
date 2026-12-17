@@ -15,6 +15,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"proofgate/internal/redact"
 )
 
 const (
@@ -347,8 +349,9 @@ func responseErrorDetail(raw []byte) string {
 		}
 		return r
 	}, message)
+	message, _ = redact.String(message)
 	if len(message) > maxErrorMessageBytes {
-		message = message[:maxErrorMessageBytes] + "..."
+		message = strings.ToValidUTF8(message[:maxErrorMessageBytes], "\uFFFD") + "..."
 	}
 	if message == "" {
 		return ""

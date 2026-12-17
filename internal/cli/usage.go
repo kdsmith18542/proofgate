@@ -152,20 +152,36 @@ third-party systems.
 
 func printBundleUsage(w io.Writer) {
 	fmt.Fprint(w, `Usage:
-  proofgate bundle verify --bundle FILE [--public-key FILE]
+  proofgate bundle verify --bundle FILE [--public-key FILE ...]
+                         [--revoked-key-id HEX ...] [--revoked-keys-file FILE]
 
 Validates an evidence bundle against schema 0.1.0, recomputes its
 deterministic bundle_id, and — when --public-key is supplied — requires and
 verifies its signature (Ed25519, or hybrid Ed25519 + ML-DSA-65 where both
-components must verify). The key file's scheme must match the bundle's
-signature scheme. Without a public key, the signature (if any) is reported as
-NOT verified. Exit 0 means schema/bundle-ID consistency checks passed (and the
-signature was verified when a key was supplied); 1 means verification failed.
+components must verify). Multiple --public-key flags are supported for key
+rotation: every supplied key is validated, the signature scheme must match,
+and a supplied key is never tried across schemes. Without a public key, the
+signature (if any) is reported as NOT verified. Exit 0 means schema/bundle-ID
+consistency checks passed (and the signature was verified when a key was
+supplied); 1 means verification failed.
+
+Revocation is fail-closed and applies only with --public-key: a bundle whose
+signature key_id is revoked, or whose signature verifies with a supplied key
+whose computed key ID is revoked (even when key_id is absent), is rejected.
+Revocation entries are operator-supplied trust metadata; they do not modify
+bundles. Exit 0 never means a revoked key was accepted.
 
 Flags:
   --bundle FILE        Path to bundle.json. Required.
   --public-key FILE    Public key PEM: Ed25519 (SubjectPublicKeyInfo) or a
                        hybrid Ed25519 + ML-DSA-65 public key file from keygen.
+                       Repeatable for key rotation.
+  --revoked-key-id HEX Revoked 64-lowercase-hex key id. Repeatable; requires
+                       at least one --public-key.
+  --revoked-keys-file FILE
+                       Text file of revoked key ids, one 64-lowercase-hex id
+                       per line; blank lines and # comments are ignored.
+                       Requires at least one --public-key.
   -h, --help           Show this help.
 `)
 }

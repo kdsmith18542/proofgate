@@ -29,6 +29,7 @@ host execution of the reproducer**.
 | `internal/imagepin` | Digest-pinned image reference validation. |
 | `internal/imagebuild` | Operator-supplied sandbox image sources: prebuilt/pull planning, Dockerfile, strict Compose service and devcontainer.json subset parsing, Docker CLI build/pull execution with bounded logs. |
 | `internal/assist` | Optional FR-09 completion: strict allowlist policy, OpenAI-compatible chat-completions client (BYO key, bounded/no redirects/no proxy), JSON action loop over the existing sandbox runner, bounded redacted action log. Imported only by the explicit CLI opt-in path. |
+| `internal/redact` | Shared best-effort secret redactor (`Log`, `String`) for evidence/assistant logs and sandbox, imagebuild and assistant error details; ordered, idempotent patterns for PEM keys, URL userinfo, webhooks and common token/JWT/sensitive-assignment formats. |
 | `internal/version` | Build identity for `--version` and `generator`. |
 | `schemas` | Embeds `evidence-bundle.schema.json` so validation is offline. |
 | `examples/reports` | Synthetic report fixtures for all ingestion adapters. |
@@ -374,13 +375,23 @@ sealed bundle that passes the embedded schema and bundle-ID verification.
   format assertions, strict decoding (unknown fields, duplicate keys, trailing
   data and non-schema spellings rejected), recomputes `bundle_id`, and when
   `--public-key` is given requires and verifies the signature with the matching
-  scheme. Without a key it reports signed content as **signature NOT verified**.
+  scheme. `--public-key` is repeatable for local key rotation (all keys are
+  validated; key_id/scheme selection is fail-closed and never cross-scheme);
+  repeatable `--revoked-key-id` or `--revoked-keys-file` rejects bundles whose
+  signature key_id or verifying key ID is revoked (including key_id-less
+  signatures). Revocation flags require a public key; trust/revocation lists
+  are operator-supplied and not embedded in bundles. Without a key it reports
+  signed content as **signature NOT verified**. See [ADR 0008](decisions/0008-signing-key-rotation-and-revocation.md).
 
 `evidence.Build` writes one bounded log artifact per run (`logs/before-1.log`,
 `logs/after-1.log`, …), an optional `logs/build.log` when an explicit pull or
 build ran and an optional `logs/assist.log` when explicit assistant completion
-ran, redacts recognised secrets before hashing/storing, records `log_sha256`
-and a bounded `log_excerpt` for runs, and marks redacted/truncated artifacts. Redaction is best effort, not a guarantee — see the threat model.
+ran, redacts recognised secrets via `internal/redact` before hashing/storing,
+records `log_sha256` and a bounded `log_excerpt` for runs, and marks
+redacted/truncated artifacts. The same shared redactor sanitizes sandbox/image
+build/assistant error tails and assistant HTTP error details so recognised
+secrets are replaced with `[REDACTED]` before reaching stderr or CI logs;
+redaction remains best effort (see [threat-model.md](threat-model.md)). Redaction is best effort, not a guarantee — see the threat model.
 `Built.Write` validates schema and ID, rejects unsafe output paths, writes logs
 and `bundle.md`, and writes `bundle.json` last as the commit point.
 
@@ -397,7 +408,8 @@ proofgate verify --report FILE [--repo DIR] [--image REF] [--pull]
                  --assist-model NAME --assist-key-file FILE [--assist-log FILE]]
                 [--runs N] [--out DIR] [--config FILE] [--sign-key FILE]
 proofgate patch-check ...          # same flags, subject.head_commit required
-proofgate bundle verify --bundle FILE [--public-key FILE]
+proofgate bundle verify --bundle FILE [--public-key FILE ...]
+                         [--revoked-key-id HEX ...] [--revoked-keys-file FILE]
 proofgate policy validate|evaluate ...
 proofgate history [list|show|prune] ...
 proofgate keygen [--out DIR] [--scheme ed25519|hybrid]

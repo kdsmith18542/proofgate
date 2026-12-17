@@ -50,9 +50,11 @@ jobs:
 
       - name: Pull demo image and pin its digest
         id: image
+        env:
+          DEMO_IMAGE_REF: public.ecr.aws/docker/library/alpine:3.20
         run: |
-          docker pull alpine:3.20
-          image="$(docker image inspect --format '{{index .RepoDigests 0}}' alpine:3.20)"
+          docker pull "$DEMO_IMAGE_REF"
+          image="$(docker image inspect --format '{{index .RepoDigests 0}}' "$DEMO_IMAGE_REF")"
           test -n "$image"
           echo "image=$image"
           echo "image=$image" >> "$GITHUB_OUTPUT"

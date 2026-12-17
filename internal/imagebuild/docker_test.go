@@ -246,11 +246,15 @@ func TestDockerResolverBuildFailureAndBadIID(t *testing.T) {
 	dir := t.TempDir()
 	dockerfile := writeTestFile(t, filepath.Join(dir, "Dockerfile"), "FROM scratch\n")
 	t.Run("build failure", func(t *testing.T) {
-		fake := &fakeImageDocker{stderr: "RUN failed: boom\n", exit: 1}
+		const canary = "ghp_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+		fake := &fakeImageDocker{stderr: "RUN failed: boom token=" + canary + "\n", exit: 1}
 		r := NewDocker(&Options{Command: fake.command})
 		res, err := r.Resolve(context.Background(), Plan{Kind: KindDockerfile, Dockerfile: dockerfile, ContextDir: dir})
 		if err == nil || !strings.Contains(err.Error(), "image build failed (exit 1)") || !strings.Contains(err.Error(), "RUN failed: boom") {
 			t.Fatalf("error = %v", err)
+		}
+		if strings.Contains(err.Error(), canary) || !strings.Contains(err.Error(), "[REDACTED]") {
+			t.Fatalf("build failure error was not redacted: %v", err)
 		}
 		if !res.Built || !strings.Contains(string(res.Log), "RUN failed") {
 			t.Fatalf("result = %+v", res)
