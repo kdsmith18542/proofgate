@@ -251,7 +251,7 @@ func TestVerifyReproducedWritesVerifiableBundle(t *testing.T) {
 		return fakeResult(1, "panic: runtime error: index out of range\n"), nil
 	})
 
-	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--report", report, "--repo", repo, "--out", outDir)
+	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", outDir)
 	if code != ExitOK {
 		t.Fatalf("code=%d, want 0\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
@@ -334,7 +334,7 @@ func TestVerifyConfigAndRunsFlag(t *testing.T) {
 	runner := newFakeRunner(func(call int, spec sandbox.Spec) (sandbox.Result, error) {
 		return fakeResult(1, "signal"), nil
 	})
-	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--report", report, "--repo", repo, "--out", filepath.Join(t.TempDir(), "out"), "--runs", "2")
+	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", filepath.Join(t.TempDir(), "out"), "--runs", "2")
 	if code != ExitOK {
 		t.Fatalf("code=%d stderr=%s stdout=%s", code, stderr, stdout)
 	}
@@ -357,7 +357,7 @@ func TestConfigDefaultRunsAppliedWhenRecipeOmitsIt(t *testing.T) {
 	runner := newFakeRunner(func(call int, spec sandbox.Spec) (sandbox.Result, error) {
 		return fakeResult(1, "signal"), nil
 	})
-	code, _, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--report", report, "--repo", repo, "--out", filepath.Join(t.TempDir(), "out"))
+	code, _, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", filepath.Join(t.TempDir(), "out"))
 	if code != ExitOK {
 		t.Fatalf("code=%d stderr=%s", code, stderr)
 	}
@@ -377,7 +377,7 @@ func TestVerifyPatchCheckPasses(t *testing.T) {
 		}
 		return fakeResult(0, "ok"), nil
 	})
-	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "patch-check", "--report", report, "--repo", repo, "--out", outDir)
+	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "patch-check", "--use-report-image", "--report", report, "--repo", repo, "--out", outDir)
 	if code != ExitOK {
 		t.Fatalf("code=%d stderr=%s stdout=%s", code, stderr, stdout)
 	}
@@ -406,7 +406,7 @@ func TestVerifyPatchStillVulnerableDoesNotPass(t *testing.T) {
 	runner := newFakeRunner(func(call int, spec sandbox.Spec) (sandbox.Result, error) {
 		return fakeResult(1, "panic"), nil
 	})
-	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--report", report, "--repo", repo, "--out", outDir)
+	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", outDir)
 	if code != ExitOK {
 		t.Fatalf("code=%d stderr=%s stdout=%s", code, stderr, stdout)
 	}
@@ -427,7 +427,7 @@ func TestVerifyNotReproducedAndPatchNotPassed(t *testing.T) {
 	runner := newFakeRunner(func(call int, spec sandbox.Spec) (sandbox.Result, error) {
 		return fakeResult(0, "all good"), nil
 	})
-	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--report", report, "--repo", repo, "--out", outDir)
+	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", outDir)
 	if code != ExitNotReproduced {
 		t.Fatalf("code=%d, want %d\nstderr=%s stdout=%s", code, ExitNotReproduced, stderr, stdout)
 	}
@@ -453,7 +453,7 @@ func TestVerifyInconclusiveOnTimeout(t *testing.T) {
 		r.TimedOut = true
 		return r, nil
 	})
-	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--report", report, "--repo", repo, "--out", outDir)
+	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", outDir)
 	if code != ExitInconclusive {
 		t.Fatalf("code=%d, want %d\nstderr=%s stdout=%s", code, ExitInconclusive, stderr, stdout)
 	}
@@ -476,7 +476,7 @@ func TestVerifyRunnerErrorIsRecordedNotSkipped(t *testing.T) {
 	runner := newFakeRunner(func(call int, spec sandbox.Spec) (sandbox.Result, error) {
 		return sandbox.Result{}, errors.New("docker daemon disappeared")
 	})
-	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--report", report, "--repo", repo, "--out", outDir)
+	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", outDir)
 	if code != ExitInconclusive {
 		t.Fatalf("code=%d, want %d\nstderr=%s stdout=%s", code, ExitInconclusive, stderr, stdout)
 	}
@@ -496,7 +496,7 @@ func TestVerifyNeedsInformation(t *testing.T) {
 		chdirTemp(t)
 		repo, base, _ := newTestRepo(t)
 		report := writeTestReport(t, t.TempDir(), reportOptions{base: base})
-		code, _, stderr := runCLI(t, Deps{Runner: newFakeRunner(nil)}, "verify", "--report", report, "--repo", repo)
+		code, _, stderr := runCLI(t, Deps{Runner: newFakeRunner(nil)}, "verify", "--use-report-image", "--report", report, "--repo", repo)
 		if code != ExitNeedsInformation || !strings.Contains(stderr, "needs_information") {
 			t.Fatalf("code=%d stderr=%q", code, stderr)
 		}
@@ -507,7 +507,7 @@ func TestVerifyNeedsInformation(t *testing.T) {
 		if err := os.WriteFile(bad, []byte("{not json"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		code, _, stderr := runCLI(t, Deps{Runner: newFakeRunner(nil)}, "verify", "--report", bad)
+		code, _, stderr := runCLI(t, Deps{Runner: newFakeRunner(nil)}, "verify", "--use-report-image", "--report", bad)
 		if code != ExitNeedsInformation || !strings.Contains(stderr, "needs_information") {
 			t.Fatalf("code=%d stderr=%q", code, stderr)
 		}
@@ -516,7 +516,7 @@ func TestVerifyNeedsInformation(t *testing.T) {
 		chdirTemp(t)
 		repo, base, _ := newTestRepo(t)
 		report := writeTestReport(t, t.TempDir(), reportOptions{base: base, image: testImageDigest})
-		code, _, stderr := runCLI(t, Deps{Runner: newFakeRunner(nil)}, "patch-check", "--report", report, "--repo", repo)
+		code, _, stderr := runCLI(t, Deps{Runner: newFakeRunner(nil)}, "patch-check", "--use-report-image", "--report", report, "--repo", repo)
 		if code != ExitNeedsInformation || !strings.Contains(stderr, "head_commit") {
 			t.Fatalf("code=%d stderr=%q", code, stderr)
 		}
@@ -525,14 +525,14 @@ func TestVerifyNeedsInformation(t *testing.T) {
 		chdirTemp(t)
 		repo, _, _ := newTestRepo(t)
 		report := writeTestReport(t, t.TempDir(), reportOptions{base: "deadbeefdeadbeef", image: testImageDigest})
-		code, _, stderr := runCLI(t, Deps{Runner: newFakeRunner(nil)}, "verify", "--report", report, "--repo", repo)
+		code, _, stderr := runCLI(t, Deps{Runner: newFakeRunner(nil)}, "verify", "--use-report-image", "--report", report, "--repo", repo)
 		if code != ExitNeedsInformation || !strings.Contains(stderr, "not found") {
 			t.Fatalf("code=%d stderr=%q", code, stderr)
 		}
 	})
 	t.Run("missing report file", func(t *testing.T) {
 		chdirTemp(t)
-		code, _, _ := runCLI(t, Deps{}, "verify", "--report", filepath.Join(t.TempDir(), "missing.json"))
+		code, _, _ := runCLI(t, Deps{}, "verify", "--use-report-image", "--report", filepath.Join(t.TempDir(), "missing.json"))
 		if code != ExitError {
 			t.Fatalf("code=%d, want %d", code, ExitError)
 		}
@@ -545,7 +545,7 @@ func TestVerifyDockerUnavailable(t *testing.T) {
 	report := writeTestReport(t, t.TempDir(), reportOptions{base: base, image: testImageDigest})
 	runner := newFakeRunner(nil)
 	runner.checkErr = errors.New("Cannot connect to the Docker daemon")
-	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--report", report, "--repo", repo, "--out", filepath.Join(t.TempDir(), "out"))
+	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", filepath.Join(t.TempDir(), "out"))
 	if code != ExitError {
 		t.Fatalf("code=%d, want 1; stderr=%s stdout=%s", code, stderr, stdout)
 	}
@@ -577,7 +577,7 @@ func TestKeygenSignAndBundleVerify(t *testing.T) {
 	runner := newFakeRunner(func(call int, spec sandbox.Spec) (sandbox.Result, error) {
 		return fakeResult(1, "api_token=ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), nil
 	})
-	code, stdout, stderr = runCLI(t, Deps{Runner: runner}, "verify", "--report", report, "--repo", repo, "--out", outDir, "--sign-key", privatePath)
+	code, stdout, stderr = runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", outDir, "--sign-key", privatePath)
 	if code != ExitOK {
 		t.Fatalf("signed verify code=%d stderr=%s stdout=%s", code, stderr, stdout)
 	}
@@ -638,7 +638,7 @@ func TestUnsignedBundleAndTamperDetection(t *testing.T) {
 	runner := newFakeRunner(func(call int, spec sandbox.Spec) (sandbox.Result, error) {
 		return fakeResult(1, "signal"), nil
 	})
-	code, _, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--report", report, "--repo", repo, "--out", outDir)
+	code, _, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", outDir)
 	if code != ExitOK {
 		t.Fatalf("code=%d stderr=%s", code, stderr)
 	}
@@ -743,7 +743,7 @@ func TestSignKeyErrorsAreOperational(t *testing.T) {
 	if err := os.WriteFile(badKey, []byte("not a key"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	code, _, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--report", report, "--repo", repo, "--out", filepath.Join(t.TempDir(), "out"), "--sign-key", badKey)
+	code, _, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", filepath.Join(t.TempDir(), "out"), "--sign-key", badKey)
 	if code != ExitError || !strings.Contains(stderr, "parse signing key") {
 		t.Fatalf("code=%d stderr=%q", code, stderr)
 	}

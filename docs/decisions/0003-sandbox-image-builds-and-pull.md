@@ -22,8 +22,11 @@ hardened verification container.
 
 1. **Only operator-supplied image sources are accepted.** Build paths and
    `--pull` come from CLI flags/config (and corresponding GitHub Action inputs),
-   never from the report. `subject.base_image` remains a digest-pinned prebuilt
-   reference and `--image` remains the operator override.
+   never from the report. `--image` is the operator's prebuilt reference.
+   `subject.base_image` is ignored unless the operator passes
+   `--use-report-image`; that image is local-only, never pulled, and recorded
+   as a bundle limitation (amended: an untrusted report must not choose the
+   environment its own reproducer runs in).
 2. **Four explicit sources:** prebuilt digest-pinned image (local-only unless
    `--pull`), explicit digest-pinned `repo@sha256:...` pull, Dockerfile plus
    build context, and a strict subset of Compose YAML or devcontainer.json.

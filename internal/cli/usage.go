@@ -56,13 +56,19 @@ Inputs and flags:
                        or exported GitHub advisory payload.
   --repo DIR           Local git repository holding the claimed commits.
                        Default: the current directory.
-  --image REF          Override subject.base_image. Must be digest-pinned:
-                       repo@sha256:<64 hex>, or a local sha256:<64 hex> image ID.
-                       No implicit pull is attempted.
-  --pull               Explicitly pull the digest-pinned image (repo@sha256:...)
-                       before running. Off by default; network is used only for
-                       this explicit operator-requested pull and the output is
-                       recorded as a bounded, redacted build log artifact.
+  --image REF          Sandbox image chosen by the operator. Must be
+                       digest-pinned: repo@sha256:<64 hex>, or a local
+                       sha256:<64 hex> image ID. No implicit pull is attempted.
+  --pull               Explicitly pull the digest-pinned --image (repo@sha256:...)
+                       before running. Off by default; requires --image. Network
+                       is used only for this explicit operator-requested pull
+                       and the output is recorded as a bounded, redacted build
+                       log artifact.
+  --use-report-image   Run the image named in the untrusted report's
+                       subject.base_image. Off by default: the report does not
+                       choose the sandbox image unless this is passed. The image
+                       must already exist locally (it is never pulled) and the
+                       bundle records a limitation saying the report chose it.
   --dockerfile FILE    Build the sandbox image from FILE before running.
                        --build-context defaults to FILE's directory.
   --build-context DIR  Explicit build context directory for --dockerfile.

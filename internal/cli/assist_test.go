@@ -115,7 +115,7 @@ func TestVerifyAssistCompletesMissingRecipeAndLogsActions(t *testing.T) {
 		return fakeResult(1, "vulnerable signal\n"), nil
 	})
 
-	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify",
+	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image",
 		"--report", report,
 		"--repo", repo,
 		"--out", outDir,
@@ -241,7 +241,7 @@ func TestVerifyAssistOnlyUsedForMissingRecipe(t *testing.T) {
 		return fakeResult(1, "signal"), nil
 	})
 	outDir := filepath.Join(t.TempDir(), "bundle")
-	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--report", report, "--repo", repo, "--out", outDir, "--assist")
+	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", outDir, "--assist")
 	if code != ExitOK {
 		t.Fatalf("code=%d stderr=%s stdout=%s", code, stderr, stdout)
 	}
@@ -257,7 +257,7 @@ func TestVerifyAssistOnlyUsedForMissingRecipe(t *testing.T) {
 
 	// Missing recipe without --assist remains needs_information.
 	missing := writeTestReport(t, t.TempDir(), reportOptions{base: base, image: testImageDigest, noRecipe: true})
-	code, _, stderr = runCLI(t, Deps{Runner: newFakeRunner(nil)}, "verify", "--report", missing, "--repo", repo)
+	code, _, stderr = runCLI(t, Deps{Runner: newFakeRunner(nil)}, "verify", "--use-report-image", "--report", missing, "--repo", repo)
 	if code != ExitNeedsInformation || !strings.Contains(stderr, "recipe") {
 		t.Fatalf("missing recipe without assist: code=%d stderr=%q", code, stderr)
 	}
@@ -282,32 +282,32 @@ func TestVerifyAssistRequiresFlagsPolicyAndAllowsOnlyListed(t *testing.T) {
 	}{
 		{
 			name: "missing assist flags",
-			args: []string{"verify", "--report", report, "--repo", repo, "--assist"},
+			args: []string{"verify", "--use-report-image", "--report", report, "--repo", repo, "--assist"},
 			want: "--assist-policy",
 		},
 		{
 			name: "missing endpoint",
-			args: []string{"verify", "--report", report, "--repo", repo, "--assist", "--assist-policy", validPolicy, "--assist-model", "m", "--assist-key-file", keyPath},
+			args: []string{"verify", "--use-report-image", "--report", report, "--repo", repo, "--assist", "--assist-policy", validPolicy, "--assist-model", "m", "--assist-key-file", keyPath},
 			want: "--assist-endpoint",
 		},
 		{
 			name: "policy denies repository",
-			args: []string{"verify", "--report", report, "--repo", repo, "--assist", "--assist-policy", writeAssistTestFile(t, "deny.yml", assistPolicyYAML("example.invalid/other")), "--assist-endpoint", server.URL, "--assist-model", "m", "--assist-key-file", keyPath},
+			args: []string{"verify", "--use-report-image", "--report", report, "--repo", repo, "--assist", "--assist-policy", writeAssistTestFile(t, "deny.yml", assistPolicyYAML("example.invalid/other")), "--assist-endpoint", server.URL, "--assist-model", "m", "--assist-key-file", keyPath},
 			want: "assistant not allowed",
 		},
 		{
 			name: "disabled policy",
-			args: []string{"verify", "--report", report, "--repo", repo, "--assist", "--assist-policy", writeAssistTestFile(t, "disabled.yml", "version: 1\nenabled: false\nallow_report_sources: [manual]\nallow_repositories: [github.com/example/proofgate-test]\n"), "--assist-endpoint", server.URL, "--assist-model", "m", "--assist-key-file", keyPath},
+			args: []string{"verify", "--use-report-image", "--report", report, "--repo", repo, "--assist", "--assist-policy", writeAssistTestFile(t, "disabled.yml", "version: 1\nenabled: false\nallow_report_sources: [manual]\nallow_repositories: [github.com/example/proofgate-test]\n"), "--assist-endpoint", server.URL, "--assist-model", "m", "--assist-key-file", keyPath},
 			want: "disabled",
 		},
 		{
 			name: "missing key file",
-			args: []string{"verify", "--report", report, "--repo", repo, "--assist", "--assist-policy", validPolicy, "--assist-endpoint", server.URL, "--assist-model", "m", "--assist-key-file", filepath.Join(t.TempDir(), "missing-key")},
+			args: []string{"verify", "--use-report-image", "--report", report, "--repo", repo, "--assist", "--assist-policy", validPolicy, "--assist-endpoint", server.URL, "--assist-model", "m", "--assist-key-file", filepath.Join(t.TempDir(), "missing-key")},
 			want: "assist",
 		},
 		{
 			name: "assist flag without assist",
-			args: []string{"verify", "--report", report, "--repo", repo, "--assist-policy", validPolicy},
+			args: []string{"verify", "--use-report-image", "--report", report, "--repo", repo, "--assist-policy", validPolicy},
 			want: "require --assist",
 		},
 	}
@@ -337,7 +337,7 @@ func TestVerifyAssistStopAndModelFailure(t *testing.T) {
 		policyPath := writeAssistTestFile(t, "policy.yml", assistPolicyYAML("github.com/example/proofgate-test"))
 		keyPath := writeAssistTestFile(t, "key", "test-key\n")
 		outDir := filepath.Join(t.TempDir(), "out")
-		code, _, stderr := runCLI(t, Deps{Runner: newFakeRunner(nil)}, "verify",
+		code, _, stderr := runCLI(t, Deps{Runner: newFakeRunner(nil)}, "verify", "--use-report-image",
 			"--report", report, "--repo", repo, "--out", outDir,
 			"--assist", "--assist-policy", policyPath,
 			"--assist-endpoint", server.URL+"/chat", "--assist-model", "m", "--assist-key-file", keyPath,
@@ -367,7 +367,7 @@ func TestVerifyAssistStopAndModelFailure(t *testing.T) {
 		policyPath := writeAssistTestFile(t, "policy.yml", assistPolicyYAML("github.com/example/proofgate-test"))
 		keyPath := writeAssistTestFile(t, "key", "test-key\n")
 		logPath := filepath.Join(t.TempDir(), "assist.log")
-		code, _, stderr := runCLI(t, Deps{Runner: newFakeRunner(nil)}, "verify",
+		code, _, stderr := runCLI(t, Deps{Runner: newFakeRunner(nil)}, "verify", "--use-report-image",
 			"--report", report, "--repo", repo,
 			"--assist", "--assist-policy", policyPath,
 			"--assist-endpoint", server.URL+"/chat", "--assist-model", "m", "--assist-key-file", keyPath,

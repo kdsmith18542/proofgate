@@ -29,16 +29,27 @@ inputs:
     default: '.'
   image:
     description: >-
-      Digest-pinned container image override (repo@sha256:... or local
-      sha256:...). The image must already exist locally unless pull is true or
-      a build source (dockerfile, compose-file or devcontainer) is supplied.
+      Digest-pinned sandbox image chosen by the operator (repo@sha256:... or
+      local sha256:...). The image must already exist locally unless pull is
+      true or a build source (dockerfile, compose-file or devcontainer) is
+      supplied. The report's subject.base_image is ignored unless
+      use-report-image is true.
     required: false
     default: ''
   pull:
     description: >-
-      Explicitly pull the digest-pinned image before running. Off by default.
-      Requires a repository@sha256:... reference; the pull output is recorded
-      as a bounded, redacted build log artifact.
+      Explicitly pull the digest-pinned image input before running. Off by
+      default. Requires image to be a repository@sha256:... reference; an image
+      named by the report is never pulled. The pull output is recorded as a
+      bounded, redacted build log artifact.
+    required: false
+    default: 'false'
+  use-report-image:
+    description: >-
+      Run the image named in the untrusted report's subject.base_image when no
+      image or build source is given. Off by default. The image must already
+      exist locally (it is never pulled), and the bundle records a limitation
+      saying the report chose the sandbox image.
     required: false
     default: 'false'
   dockerfile:
@@ -237,6 +248,7 @@ runs:
         INPUT_REPO: ${{ inputs.repo }}
         INPUT_IMAGE: ${{ inputs.image }}
         INPUT_PULL: ${{ inputs.pull }}
+        INPUT_USE_REPORT_IMAGE: ${{ inputs.use-report-image }}
         INPUT_DOCKERFILE: ${{ inputs.dockerfile }}
         INPUT_BUILD_CONTEXT: ${{ inputs.build-context }}
         INPUT_COMPOSE_FILE: ${{ inputs.compose-file }}
@@ -283,6 +295,7 @@ runs:
         args=(verify --report "${report_path}" --repo "${INPUT_REPO}" --out "${INPUT_OUTPUT_DIR}")
         if [ -n "${INPUT_IMAGE}" ]; then args+=(--image "${INPUT_IMAGE}"); fi
         if [ "${INPUT_PULL}" = "true" ]; then args+=(--pull); fi
+        if [ "${INPUT_USE_REPORT_IMAGE}" = "true" ]; then args+=(--use-report-image); fi
         if [ -n "${INPUT_DOCKERFILE}" ]; then args+=(--dockerfile "${INPUT_DOCKERFILE}"); fi
         if [ -n "${INPUT_BUILD_CONTEXT}" ]; then args+=(--build-context "${INPUT_BUILD_CONTEXT}"); fi
         if [ -n "${INPUT_COMPOSE_FILE}" ]; then args+=(--compose-file "${INPUT_COMPOSE_FILE}"); fi

@@ -41,7 +41,7 @@ func TestHybridKeygenSignAndBundleVerify(t *testing.T) {
 	runner := newFakeRunner(func(call int, spec sandbox.Spec) (sandbox.Result, error) {
 		return fakeResult(1, "signal"), nil
 	})
-	code, stdout, stderr = runCLI(t, Deps{Runner: runner}, "verify", "--report", report, "--repo", repo, "--out", outDir, "--sign-key", privatePath)
+	code, stdout, stderr = runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", outDir, "--sign-key", privatePath)
 	if code != ExitOK {
 		t.Fatalf("hybrid signed verify code=%d stderr=%s stdout=%s", code, stderr, stdout)
 	}
@@ -79,7 +79,7 @@ func TestHybridKeygenSignAndBundleVerify(t *testing.T) {
 
 	// An Ed25519-signed bundle must not verify with the hybrid public key.
 	edOutDir := filepath.Join(t.TempDir(), "ed-signed-bundle")
-	code, _, stderr = runCLI(t, Deps{Runner: runner}, "verify", "--report", report, "--repo", repo, "--out", edOutDir, "--sign-key", filepath.Join(edKeys, "ed25519-private.pem"))
+	code, _, stderr = runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", edOutDir, "--sign-key", filepath.Join(edKeys, "ed25519-private.pem"))
 	if code != ExitOK {
 		t.Fatalf("ed25519 signed verify code=%d stderr=%s", code, stderr)
 	}

@@ -60,7 +60,7 @@ func TestBundleVerifyKeyRotationAndRevocation(t *testing.T) {
 	_, _, pub2Path, id2 := writeKeygenDir(t, "")
 	_, _, pub3Path, _ := writeKeygenDir(t, "")
 	outDir1 := filepath.Join(t.TempDir(), "bundle1")
-	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify",
+	code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image",
 		"--report", report, "--repo", repo, "--out", outDir1, "--sign-key", priv1)
 	if code != ExitOK {
 		t.Fatalf("signed verify: code=%d stderr=%s stdout=%s", code, stderr, stdout)
@@ -144,7 +144,7 @@ func TestBundleVerifyKeyRotationAndRevocation(t *testing.T) {
 	// cross-scheme-only keys never verify it.
 	_, privHybrid, pubHybridPath, hybridID := writeKeygenDir(t, "hybrid")
 	outDirHybrid := filepath.Join(t.TempDir(), "bundle-hybrid")
-	code, stdout, stderr = runCLI(t, Deps{Runner: runner}, "verify",
+	code, stdout, stderr = runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image",
 		"--report", report, "--repo", repo, "--out", outDirHybrid, "--sign-key", privHybrid)
 	if code != ExitOK {
 		t.Fatalf("hybrid signed verify: code=%d stderr=%s stdout=%s", code, stderr, stdout)

@@ -245,7 +245,7 @@ func TestVerifyRecordsHistoryWithoutSecretsAndNoHistoryFlag(t *testing.T) {
 		runner := newFakeRunner(func(call int, spec sandbox.Spec) (sandbox.Result, error) {
 			return fakeResult(1, "password=hunter2\n"+canary+"\n"), nil
 		})
-		code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--report", report, "--repo", repo, "--out", outDir)
+		code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", outDir)
 		if code != ExitOK {
 			t.Fatalf("verify exit=%d\nstderr:\n%s\nstdout:\n%s", code, stderr, stdout)
 		}
@@ -303,7 +303,7 @@ func TestVerifyRecordsHistoryWithoutSecretsAndNoHistoryFlag(t *testing.T) {
 		runner := newFakeRunner(func(call int, spec sandbox.Spec) (sandbox.Result, error) {
 			return fakeResult(1, "signal"), nil
 		})
-		code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--report", report, "--repo", repo, "--out", filepath.Join(t.TempDir(), "bundle"), "--no-history")
+		code, stdout, stderr := runCLI(t, Deps{Runner: runner}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", filepath.Join(t.TempDir(), "bundle"), "--no-history")
 		if code != ExitOK {
 			t.Fatalf("verify --no-history: code=%d stderr=%s", code, stderr)
 		}

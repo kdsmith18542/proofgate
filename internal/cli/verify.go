@@ -28,6 +28,7 @@ type verifyOptions struct {
 	report            string
 	repo              string
 	image             string
+	useReportImage    bool
 	pull              bool
 	dockerfile        string
 	buildContext      string
@@ -62,7 +63,8 @@ func parseVerifyFlags(command string, args []string, stdout, stderr io.Writer) (
 	fs.StringVar(&opts.report, "report", "", "report file (required)")
 	fs.StringVar(&opts.repo, "repo", ".", "local git repository")
 	fs.StringVar(&opts.image, "image", "", "digest-pinned image reference override")
-	fs.BoolVar(&opts.pull, "pull", false, "explicitly pull the digest-pinned image before running")
+	fs.BoolVar(&opts.useReportImage, "use-report-image", false, "run the image named in the untrusted report's subject.base_image (off by default; never pulled)")
+	fs.BoolVar(&opts.pull, "pull", false, "explicitly pull the digest-pinned --image before running")
 	fs.StringVar(&opts.dockerfile, "dockerfile", "", "build the sandbox image from a Dockerfile")
 	fs.StringVar(&opts.buildContext, "build-context", "", "build context directory for --dockerfile (default: Dockerfile's directory)")
 	fs.StringVar(&opts.composeFile, "compose-file", "", "Compose YAML file whose service image/build defines the sandbox image")
@@ -116,6 +118,12 @@ func parseVerifyFlags(command string, args []string, stdout, stderr io.Writer) (
 		return opts, true, usageError(stderr, "--image cannot be combined with --dockerfile, --compose-file or --devcontainer")
 	case opts.pull && buildSources > 0:
 		return opts, true, usageError(stderr, "--pull applies only to a digest-pinned image, not a build source")
+	case opts.useReportImage && (opts.image != "" || buildSources > 0):
+		return opts, true, usageError(stderr, "--use-report-image cannot be combined with --image, --dockerfile, --compose-file or --devcontainer")
+	case opts.pull && opts.useReportImage:
+		return opts, true, usageError(stderr, "--pull cannot be combined with --use-report-image: an image named by the untrusted report is never pulled; pass the reference with --image instead")
+	case opts.pull && opts.image == "":
+		return opts, true, usageError(stderr, "--pull requires --image repo@sha256:<64 hex>; an image named by the untrusted report is never pulled")
 	case opts.allowBuildNetwork && buildSources == 0:
 		return opts, true, usageError(stderr, "--allow-build-network requires --dockerfile, --compose-file or --devcontainer")
 	}
@@ -189,6 +197,7 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 
 	buildSource := opts.dockerfile != "" || opts.composeFile != "" || opts.devcontainer != ""
 	var imageReq imagebuild.Request
+	imageFromReport := false
 	if buildSource {
 		imageReq = imagebuild.Request{
 			Dockerfile:        opts.dockerfile,
@@ -199,15 +208,29 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 			AllowBuildNetwork: opts.allowBuildNetwork,
 		}
 	} else {
-		imageRef := report.BaseImage
-		if opts.image != "" {
+		// The sandbox image is operator input. The report's subject.base_image
+		// is untrusted: it is used only when the operator explicitly opts in
+		// with --use-report-image, and it is never pulled.
+		var imageRef imagepin.Ref
+		switch {
+		case opts.image != "":
 			imageRef, err = imagepin.Parse(opts.image)
 			if err != nil {
 				return usageError(stderr, "--image: %v", err)
 			}
+		case opts.useReportImage:
+			imageRef = report.BaseImage
+			imageFromReport = imageRef.Pinned != ""
 		}
 		if imageRef.Pinned == "" {
-			fmt.Fprintf(stderr, "proofgate %s: needs_information: no pinned container image; set subject.base_image in the report, pass --image repo@sha256:<64 hex>, or supply a sandbox build with --dockerfile, --compose-file or --devcontainer\n", command)
+			switch {
+			case opts.useReportImage:
+				fmt.Fprintf(stderr, "proofgate %s: needs_information: --use-report-image was passed but the report has no subject.base_image; pass --image repo@sha256:<64 hex> or supply a sandbox build with --dockerfile, --compose-file or --devcontainer\n", command)
+			case report.BaseImage.Pinned != "":
+				fmt.Fprintf(stderr, "proofgate %s: needs_information: no operator-chosen container image; the report names subject.base_image %s, but report content is untrusted and is not used to choose the sandbox image. Pass --image repo@sha256:<64 hex>, supply a sandbox build with --dockerfile, --compose-file or --devcontainer, or pass --use-report-image to run the report's image (local only, never pulled)\n", command, report.BaseImage.Pinned)
+			default:
+				fmt.Fprintf(stderr, "proofgate %s: needs_information: no pinned container image; pass --image repo@sha256:<64 hex> or supply a sandbox build with --dockerfile, --compose-file or --devcontainer\n", command)
+			}
 			return ExitNeedsInformation
 		}
 		imageReq = imagebuild.Request{Image: imageRef.Pinned, Pull: opts.pull}
@@ -522,6 +545,9 @@ func runVerify(ctx context.Context, command string, requirePatch bool, args []st
 	}
 
 	limitations := verifier.Limitations(outcome)
+	if imageFromReport {
+		limitations = append(limitations, "The sandbox image was chosen by the untrusted report (subject.base_image) because the operator passed --use-report-image. Whoever controls that image controls the environment the reproducer ran in, so this verdict is only as trustworthy as the image; it was used only because it already existed locally and was not pulled.")
+	}
 	if imageResult.Built {
 		limitations = append(limitations, "The sandbox image was built locally from an operator-supplied build definition before verification. Build steps run on the Docker builder rather than inside the hardened verification container; the verification runs themselves used the isolation settings recorded in this bundle.")
 	}

@@ -209,8 +209,8 @@ builder, so review build definitions and contexts first (see
 ## 4. Write a report
 
 Create `report.json` in the original directory (replace `<BASE>` and `<PATCH>`
-with the values printed above; `base_image` can be omitted when `--image` is
-passed):
+with the values printed above; `base_image` is informational and ignored
+unless you pass `--use-report-image`, so always pass `--image`):
 
 ```json
 {
@@ -466,7 +466,8 @@ retention_days: 90
 `--runs N` overrides the report and config. Without `--out`, a bundle is
 written under `<output_dir>/<bundle_id>/`. A run that exceeds
 `timeout_seconds` is recorded as `timeout`; timeouts, errors or conflicting
-before runs yield `inconclusive`. `--image` overrides `subject.base_image`;
+before runs yield `inconclusive`. `--image` chooses the sandbox image; `subject.base_image` is used only with
+`--use-report-image` (local only, never pulled, recorded as a limitation);
 `--dockerfile`/`--compose-file`/`--devcontainer` override both with an explicit
 build. `build_timeout_seconds` limits explicit image pulls/builds.
 `history_path: ""` or `--no-history` disables local history; `retention_days: 0`
@@ -507,7 +508,7 @@ routing and non-accusatory follow-up comments. See [policy.md](policy.md) and
 | `Docker runner is not available` / exit 1 | Is the Docker daemon running and `docker` on `PATH`? |
 | Docker exit 125 / image error | The image is not local or the reference is wrong. Pull it explicitly (or pass `--pull` with a `repo@sha256:` reference) and use its digest. ProofGate never pulls implicitly. |
 | `needs_information: ... base_commit ... not found` | The commit must exist in the `--repo` git repository. Short hashes (7+ hex) are resolved there. |
-| `needs_information: no pinned container image` | Set `subject.base_image`, pass `--image repo@sha256:<64 hex>`, or build with `--dockerfile`, `--compose-file` or `--devcontainer`. |
+| `needs_information: no pinned container image` / `no operator-chosen container image` | Pass `--image repo@sha256:<64 hex>`, or build with `--dockerfile`, `--compose-file` or `--devcontainer`. To run the image the report names, pass `--use-report-image` (it must already be local). |
 | `needs_information: invalid sandbox image source` | Check the build definition path/fields; malformed, ambiguous or unsupported Dockerfile/Compose/devcontainer inputs exit 3 without a bundle. |
 | `sandbox image preparation failed` / exit 1 | The explicit pull or Docker build failed or timed out. Check the bounded error tail, Dockerfile `RUN` steps, local base image availability and `build_timeout_seconds`. Build `RUN` steps have no network unless `--allow-build-network` is explicitly passed. |
 | `unsafe archive: ... symlink ...` | The selected commit contains a symlink; this slice rejects symlinks when snapshotting. |
