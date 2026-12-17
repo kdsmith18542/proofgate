@@ -85,7 +85,7 @@ proofgate verify --report FILE [--repo DIR] [--image REF] [--pull] [--use-report
                  --assist-model NAME --assist-key-file FILE [--assist-log FILE]]
                 [--runs N] [--out DIR] [--config FILE] [--sign-key FILE]
 proofgate patch-check ...          # same flags; subject.head_commit required
-proofgate bundle verify --bundle FILE [--public-key FILE ...]
+proofgate bundle verify --bundle FILE [--public-key FILE ...] [--allow-missing-artifacts]
                          [--revoked-key-id HEX ...] [--revoked-keys-file FILE]
 proofgate policy validate|evaluate ...
 proofgate history [list|show|prune] ...

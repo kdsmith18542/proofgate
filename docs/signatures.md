@@ -109,8 +109,19 @@ proofgate bundle verify --bundle out/bundle.json \
 # Signature: VERIFIED (hybrid Ed25519 + ML-DSA-65, key id ...)
 ```
 
-Without `--public-key`, `bundle verify` checks schema and `bundle_id` only and
-reports any signature as **NOT verified**. The GitHub Action's `sign-key` input
+Without `--public-key`, `bundle verify` checks schema and `bundle_id` and
+reports any signature as **NOT verified**.
+
+In both cases `bundle verify` then checks every artifact the bundle declares
+(run logs, `logs/build.log`, `logs/assist.log`) against the file at the same
+relative path beside `bundle.json`. Each file's SHA-256 and size must match
+the values recorded in the bundle; because those values are covered by
+`bundle_id` and the signature, a verified signature plus matching files ties
+the logs on disk to the signed record. An edited, replaced or truncated log
+fails. Artifact paths are opened inside the bundle directory only, so `..`
+and symlinks cannot point the check at other files. A missing artifact file
+fails too, unless `--allow-missing-artifacts` is passed (for example when only
+`bundle.json` was shared); missing files are then listed as **NOT checked**. The GitHub Action's `sign-key` input
 accepts either private-key file; its built-in consistency step calls
 `bundle verify` without a public key, so authenticity still requires running
 `bundle verify --public-key` with a trusted key.
