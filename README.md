@@ -68,6 +68,7 @@ Run `proofgate help <command>` for flags.
 - Only use ProofGate on repositories and reports you are authorized to test.
 
 The [threat model](docs/threat-model.md) lists the controls and remaining risks.
+To report a vulnerability in ProofGate itself, follow [SECURITY.md](SECURITY.md).
 
 ## Documentation
 
