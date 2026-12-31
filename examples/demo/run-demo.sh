@@ -1,5 +1,5 @@
 #!/bin/sh
-# ProofGate deliberately vulnerable demo (PG-108).
+# ProofGate deliberately vulnerable demo.
 #
 # Creates a synthetic local git repository, a base commit where the checkout
 # accepts a negative quantity, a patched commit that rejects it, a report, an

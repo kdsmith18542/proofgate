@@ -1,5 +1,5 @@
 // Package assist implements optional, explicitly opted-in agent-assisted
-// completion of a missing reproduction recipe (FR-09/PG-401).
+// completion of a missing reproduction recipe.
 //
 // The core verification path never imports or calls this package. Assistance
 // is enabled only when the operator passes an explicit flag and a strict

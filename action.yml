@@ -95,7 +95,7 @@ inputs:
     description: >-
       Container isolation profile: docker (default), docker_rootless (requires
       a rootless Docker daemon), gvisor (requires runsc registered with the
-      daemon) or other (requires container-runtime). The proxy verifies the
+      daemon) or other (requires container-runtime). ProofGate verifies the
       runtime/rootless state before running and fails closed with no fallback.
     required: false
     default: ''

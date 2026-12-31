@@ -1,4 +1,4 @@
-// Package policy implements ProofGate's declarative triage gate (PG-202/FR-07).
+// Package policy implements ProofGate's declarative triage gate.
 //
 // A policy maps each of the four known verdicts to one of three routing actions:
 //

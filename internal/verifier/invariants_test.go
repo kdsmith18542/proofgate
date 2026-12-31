@@ -166,8 +166,8 @@ func TestEvaluateNoPatchInvariantsExhaustive(t *testing.T) {
 	}
 }
 
-// TestPatchPassRequiresChangedOutcome is the focused PG-105 acceptance test:
-// for every before/after combination built only from signal and no-signal
+// TestPatchPassRequiresChangedOutcome checks that, for
+// every before/after combination built only from signal and no-signal
 // outcomes, the patch passes exactly when the before phase was all-signal and
 // the after phase was all-clean. A patch that does not change the outcome
 // (all-signal -> all-signal, all-clean -> all-clean) can never pass.

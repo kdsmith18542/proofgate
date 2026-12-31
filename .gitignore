@@ -10,6 +10,9 @@ coverage.*
 # Local toolchain (not part of the project)
 /.tools/
 
+# Local planning notes
+/planning/
+
 # Local state
 .proofgate/
 .env

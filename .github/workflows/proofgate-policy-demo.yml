@@ -1,6 +1,6 @@
 name: ProofGate policy demo (label or manual dispatch)
 
-# Demonstrates PG-202 policy routing through the root action:
+# Demonstrates policy routing through the root action:
 #   - label an issue `proofgate:policy-check` (or dispatch with issue-number);
 #   - the issue payload is the report (event-issue: true);
 #   - the policy applies proofgate:triaged on reproduced and

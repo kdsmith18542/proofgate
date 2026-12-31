@@ -60,7 +60,7 @@ func ClassifyRun(recipe model.Recipe, phase string, exitCode int, timedOut bool)
 	return model.OutcomeError
 }
 
-// Evaluate applies the PG-105 verdict rules to in. It is pure and
+// Evaluate applies the verdict rules to in. It is pure and
 // deterministic; see the package documentation for the full rule order and
 // the handling of incomplete, inconsistent, timed-out and conflicting runs.
 func Evaluate(in Input) Outcome {

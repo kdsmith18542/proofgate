@@ -35,8 +35,8 @@ func readFixture(t *testing.T, file string) []byte {
 	return data
 }
 
-// TestReportFixturesNormalizeToSameSemantics is the PG-102 acceptance test:
-// the normalized JSON, Markdown, GitHub issue and GitHub advisory fixtures all
+// TestReportFixturesNormalizeToSameSemantics checks that the
+// normalized JSON, Markdown, GitHub issue and GitHub advisory fixtures all
 // describe the same claim, subject and (after defaults) recipe. Only the
 // format label and the hash of the raw file bytes differ.
 func TestReportFixturesNormalizeToSameSemantics(t *testing.T) {
@@ -154,8 +154,8 @@ func TestReportFixturesNormalizeToSameSemantics(t *testing.T) {
 	}
 }
 
-// TestReportFixturesUseSyntheticData guards the AGENTS.md privacy rule: the
-// fixtures must not point at real hosts, people or repositories.
+// TestReportFixturesUseSyntheticData checks that the
+// fixtures do not point at real hosts, people or repositories.
 func TestReportFixturesUseSyntheticData(t *testing.T) {
 	urlRE := regexp.MustCompile(`https?://[^\s"'<>]+`)
 	for _, fixture := range fixtureFiles {

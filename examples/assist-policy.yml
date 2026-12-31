@@ -1,5 +1,5 @@
-# Example allowlist policy for explicitly opted-in agent-assisted completion
-# (FR-09/PG-401). Copy this file and edit it for your repository.
+# Example allowlist policy for explicitly opted-in agent-assisted completion.
+# Copy this file and edit it for your repository.
 #
 # Assistance is off by default. It requires the explicit `proofgate verify
 # --assist` / `patch-check --assist` flag, an operator-supplied model endpoint,

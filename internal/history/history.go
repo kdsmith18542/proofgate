@@ -1,4 +1,4 @@
-// Package history stores local verification history in SQLite (PG-203/FR-10).
+// Package history stores local verification history in SQLite.
 //
 // The store is intentionally local-only and contains only verification
 // metadata needed to find prior runs and spot repeated reports: repository,

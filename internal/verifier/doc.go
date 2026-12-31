@@ -1,4 +1,4 @@
-// Package verifier implements ProofGate's deterministic verdict engine (PG-105).
+// Package verifier implements ProofGate's deterministic verdict engine.
 //
 // Evaluate is a pure function of its Input: it never reads the clock, the
 // filesystem, the network, or the environment. Reasons, PatchCheck.Note and
