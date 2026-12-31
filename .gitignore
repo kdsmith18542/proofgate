@@ -1,0 +1,31 @@
+# Build output
+/bin/
+/dist/
+/proofgate
+*.exe
+*.test
+*.out
+coverage.*
+
+# Local toolchain (not part of the project)
+/.tools/
+
+# Local planning notes
+/planning/
+
+# Local state
+.proofgate/
+.env
+.env.*
+*.log
+!examples/logs/*.log
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local sandbox scratch
+.tmp/
+tmp/

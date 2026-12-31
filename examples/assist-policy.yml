@@ -1,0 +1,15 @@
+# Example allowlist policy for explicitly opted-in agent-assisted completion.
+# Copy this file and edit it for your repository.
+#
+# Assistance is off by default. It requires the explicit `proofgate verify
+# --assist` / `patch-check --assist` flag, an operator-supplied model endpoint,
+# model name and API key file, and this policy's `enabled: true` allowlists.
+# Source and repository matching is exact and fail-closed (no wildcards).
+version: 1
+enabled: true
+allow_report_sources:
+  - manual
+allow_repositories:
+  - example.invalid/proofgate-demo
+max_steps: 4
+request_timeout_seconds: 30

@@ -1,0 +1,9 @@
+loading coupon fixture...
+panic: runtime error: index out of range [7] with length 7
+
+goroutine 1 [running]:
+example.invalid/checkout-api/coupon.(*Parser).Decode(0xc000010120, {0xc000014180, 0x7})
+	/workspace/coupon/parser.go:42 +0x1a7
+main.main()
+	/workspace/repro/main.go:18 +0x65
+exit status 2

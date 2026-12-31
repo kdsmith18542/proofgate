@@ -1,0 +1,13 @@
+{
+  "ghsa_id": "GHSA-example-0001",
+  "summary": "Unauthenticated request to /v1/orders/coupon causes a panic when a coupon code contains an oversized multibyte value.",
+  "description": "Synthetic repository security advisory for the ProofGate examples. It describes no real product or vulnerability.\n\n```proofgate\nsubject:\n  base_commit: 4f3c2b1a9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a\n  head_commit: 9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b\n  base_image: ghcr.io/example/checkout-api@sha256:246002ea8ce703c3ff5761e64b4483c5cf4b2a012e300dfef7576b01165cbaa6\nrecipe:\n  type: shell\n  command: [\"sh\", \"./repro/run.sh\"]\n```\n",
+  "severity": "high",
+  "html_url": "https://example.invalid/example/checkout-api/security/advisories/GHSA-example-0001",
+  "url": "https://api.example.invalid/repos/example/checkout-api/security-advisories/GHSA-example-0001",
+  "repository": {
+    "full_name": "example/checkout-api",
+    "html_url": "https://example.invalid/example/checkout-api"
+  },
+  "source_code_location": "https://example.invalid/example/checkout-api"
+}

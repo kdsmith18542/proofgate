@@ -1,0 +1,573 @@
+name: ProofGate Verify
+description: >-
+  Verify a vulnerability report's reproducer in an isolated Docker sandbox and
+  upload a signed-or-signable evidence bundle. Commenting is opt-in and off by
+  default. Docker and jq must be available on the runner; use a Linux runner.
+author: ProofGate
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  report:
+    description: >-
+      Path to a report file (normalized JSON, Markdown with a fenced proofgate
+      block, or an exported GitHub payload). Leave empty when event-issue is
+      true.
+    required: false
+    default: ''
+  event-issue:
+    description: >-
+      When true, fetch the triggering issue or pull request with gh api and use
+      that payload as the report. Requires an issue/PR number (automatic for
+      issue label events, or via issue-number).
+    required: false
+    default: 'false'
+  repo:
+    description: Local git repository containing the claimed base and patched commits.
+    required: false
+    default: '.'
+  image:
+    description: >-
+      Digest-pinned sandbox image chosen by the operator (repo@sha256:... or
+      local sha256:...). The image must already exist locally unless pull is
+      true or a build source (dockerfile, compose-file or devcontainer) is
+      supplied. The report's subject.base_image is ignored unless
+      use-report-image is true.
+    required: false
+    default: ''
+  pull:
+    description: >-
+      Explicitly pull the digest-pinned image input before running. Off by
+      default. Requires image to be a repository@sha256:... reference; an image
+      named by the report is never pulled. The pull output is recorded as a
+      bounded, redacted build log artifact.
+    required: false
+    default: 'false'
+  use-report-image:
+    description: >-
+      Run the image named in the untrusted report's subject.base_image when no
+      image or build source is given. Off by default. The image must already
+      exist locally (it is never pulled), and the bundle records a limitation
+      saying the report chose the sandbox image.
+    required: false
+    default: 'false'
+  dockerfile:
+    description: >-
+      Build the sandbox image from this Dockerfile path (operator-supplied;
+      never read from the report). The resulting local image ID is recorded in
+      the bundle.
+    required: false
+    default: ''
+  build-context:
+    description: >-
+      Build context directory for dockerfile. Defaults to the directory
+      containing the Dockerfile.
+    required: false
+    default: ''
+  compose-file:
+    description: >-
+      Compose YAML file whose selected service's build or digest-pinned image
+      defines the sandbox image. Runtime Compose settings are ignored and the
+      build mapping is restricted to context, dockerfile and target.
+    required: false
+    default: ''
+  compose-service:
+    description: >-
+      Service name for compose-file when the file defines multiple services.
+    required: false
+    default: ''
+  devcontainer:
+    description: >-
+      devcontainer.json file (or directory containing it) defining the sandbox
+      image/build. Supports image, build {dockerfile, context, target} or a
+      single dockerComposeFile + service; other fields fail closed.
+    required: false
+    default: ''
+  allow-build-network:
+    description: >-
+      Allow network access for Dockerfile RUN steps during an explicit build.
+      Off by default (build network disabled with --network=none). Verification
+      containers always run with network disabled.
+    required: false
+    default: 'false'
+  isolation:
+    description: >-
+      Container isolation profile: docker (default), docker_rootless (requires
+      a rootless Docker daemon), gvisor (requires runsc registered with the
+      daemon) or other (requires container-runtime). ProofGate verifies the
+      runtime/rootless state before running and fails closed with no fallback.
+    required: false
+    default: ''
+  container-runtime:
+    description: >-
+      Docker runtime name used only with isolation "other" (for example
+      kata-runtime). Must be registered with the daemon; passed as a single
+      --runtime argument. Underlying runtime attestation is not performed.
+    required: false
+    default: ''
+  assist:
+    description: >-
+      Opt in to agent-assisted completion when the report omits its recipe.
+      Off by default; requires assist-policy, assist-endpoint, assist-model and
+      assist-key-file. Reports that already contain a recipe are verified
+      normally and do not call the model.
+    required: false
+    default: 'false'
+  assist-policy:
+    description: >-
+      Path to the strict YAML assistant allowlist policy (see
+      examples/assist-policy.yml). Source and repository matching is exact.
+    required: false
+    default: ''
+  assist-endpoint:
+    description: >-
+      OpenAI-compatible chat-completions endpoint URL for assist. Must be https
+      unless the host is loopback; redirects and environment proxies are not
+      used.
+    required: false
+    default: ''
+  assist-model:
+    description: Model name sent to assist-endpoint.
+    required: false
+    default: ''
+  assist-key-file:
+    description: >-
+      Path to a file containing the operator-supplied model API key. Create it
+      from a secret in a previous step; it is never logged, bundled or passed
+      to the sandbox.
+    required: false
+    default: ''
+  assist-log:
+    description: >-
+      Optional standalone redacted assistant action log path. The log is also
+      included as logs/assist.log in the evidence bundle.
+    required: false
+    default: ''
+  config:
+    description: Optional path to a proofgate.yml configuration file.
+    required: false
+    default: ''
+  runs:
+    description: Optional override for runs_per_phase (1-50).
+    required: false
+    default: ''
+  sign-key:
+    description: >-
+      Optional path to a signing private key PEM (Ed25519 PKCS#8, or a hybrid
+      Ed25519 + ML-DSA-65 key from "proofgate keygen --scheme hybrid").
+    required: false
+    default: ''
+  issue-number:
+    description: Issue or pull request number used when event-issue is true or comment is true.
+    required: false
+    default: ''
+  comment:
+    description: Post the rendered bundle.md as an issue/PR comment. Off by default. Requires issues write permission.
+    required: false
+    default: 'false'
+  github-token:
+    description: Token used only to fetch an event issue payload and/or post the opt-in comment. Defaults to github.token.
+    required: false
+    default: ''
+  output-dir:
+    description: Directory for bundle.json, bundle.md and logs. Relative paths are under the workspace.
+    required: false
+    default: 'proofgate-evidence'
+  artifact-name:
+    description: Name of the uploaded evidence artifact. Override when running multiple verifications in one workflow.
+    required: false
+    default: 'proofgate-evidence'
+  retention-days:
+    description: Artifact retention in days (1-90; 0 uses repository defaults).
+    required: false
+    default: '7'
+  fail-on-not-reproduced:
+    description: When true, fail the action if the verdict is not_reproduced. Inconclusive runs still succeed but expose verdict/exit-code outputs.
+    required: false
+    default: 'false'
+  policy:
+    description: >-
+      Optional path to a YAML policy file (see examples/policy.yml). Supplying
+      a policy is explicit opt-in routing: evaluate the verdict, apply the
+      policy's labels to the issue/PR, and post its non-accusatory follow-up
+      message when the action is follow_up. Requires an issue/PR number and
+      issues write permission. Off when empty.
+    required: false
+    default: ''
+
+outputs:
+  verdict:
+    description: One of reproduced, not_reproduced, needs_information or inconclusive (needs_information is set for preflight exit 3 even though no bundle exists; empty if verification did not start operationally).
+    value: ${{ steps.verify.outputs.verdict }}
+  exit-code:
+    description: ProofGate CLI exit code (0 reproduced, 1 error, 2 not_reproduced, 3 needs_information, 4 inconclusive).
+    value: ${{ steps.verify.outputs.exit-code }}
+  bundle-path:
+    description: Path to the generated bundle.json when a bundle exists.
+    value: ${{ steps.verify.outputs.bundle-path }}
+  summary-path:
+    description: Path to the generated bundle.md when a bundle exists.
+    value: ${{ steps.verify.outputs.summary-path }}
+  artifact-url:
+    description: URL of the uploaded evidence artifact.
+    value: ${{ steps.upload.outputs.artifact-url }}
+  comment-posted:
+    description: '"true" when an opt-in comment was posted, otherwise empty.'
+    value: ${{ steps.comment.outputs.comment-posted }}
+  policy-action:
+    description: Policy action (triage, follow_up or manual_review) when a policy was supplied and evaluated; empty otherwise.
+    value: ${{ steps.policy.outputs.action }}
+  policy-labels:
+    description: JSON array of labels selected by the policy; empty when no policy was evaluated.
+    value: ${{ steps.policy.outputs.labels }}
+  policy-comment-posted:
+    description: '"true" when a policy follow-up comment was posted, otherwise empty.'
+    value: ${{ steps.policy-comment.outputs.comment-posted }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@v7
+      with:
+        go-version: '1.27.x'
+
+    - name: Build ProofGate
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: go build -o "${RUNNER_TEMP}/proofgate" ./cmd/proofgate
+
+    - name: Run ProofGate verification
+      id: verify
+      shell: bash
+      env:
+        PROOFGATE_BIN: ${{ runner.temp }}/proofgate
+        INPUT_REPORT: ${{ inputs.report }}
+        INPUT_EVENT_ISSUE: ${{ inputs.event-issue }}
+        INPUT_REPO: ${{ inputs.repo }}
+        INPUT_IMAGE: ${{ inputs.image }}
+        INPUT_PULL: ${{ inputs.pull }}
+        INPUT_USE_REPORT_IMAGE: ${{ inputs.use-report-image }}
+        INPUT_DOCKERFILE: ${{ inputs.dockerfile }}
+        INPUT_BUILD_CONTEXT: ${{ inputs.build-context }}
+        INPUT_COMPOSE_FILE: ${{ inputs.compose-file }}
+        INPUT_COMPOSE_SERVICE: ${{ inputs.compose-service }}
+        INPUT_DEVCONTAINER: ${{ inputs.devcontainer }}
+        INPUT_ALLOW_BUILD_NETWORK: ${{ inputs.allow-build-network }}
+        INPUT_ISOLATION: ${{ inputs.isolation }}
+        INPUT_CONTAINER_RUNTIME: ${{ inputs.container-runtime }}
+        INPUT_ASSIST: ${{ inputs.assist }}
+        INPUT_ASSIST_POLICY: ${{ inputs.assist-policy }}
+        INPUT_ASSIST_ENDPOINT: ${{ inputs.assist-endpoint }}
+        INPUT_ASSIST_MODEL: ${{ inputs.assist-model }}
+        INPUT_ASSIST_KEY_FILE: ${{ inputs.assist-key-file }}
+        INPUT_ASSIST_LOG: ${{ inputs.assist-log }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_RUNS: ${{ inputs.runs }}
+        INPUT_SIGN_KEY: ${{ inputs.sign-key }}
+        INPUT_ISSUE_NUMBER: ${{ inputs.issue-number }}
+        INPUT_OUTPUT_DIR: ${{ inputs.output-dir }}
+        EVENT_ISSUE: ${{ github.event.issue.number }}
+        EVENT_PR_NUMBER: ${{ github.event.pull_request.number }}
+        EVENT_NUMBER: ${{ github.event.number }}
+        REPOSITORY: ${{ github.repository }}
+        GH_TOKEN: ${{ inputs.github-token || github.token }}
+      run: |
+        set -euo pipefail
+        number="${INPUT_ISSUE_NUMBER:-${EVENT_ISSUE:-${EVENT_PR_NUMBER:-${EVENT_NUMBER:-}}}}"
+        report_path=""
+        if [ "${INPUT_EVENT_ISSUE}" = "true" ]; then
+          if [ -z "$number" ]; then
+            echo "::error::ProofGate: event-issue=true but no issue or pull request number was found; pass issue-number."
+            exit 1
+          fi
+          report_path="${RUNNER_TEMP}/proofgate-event-issue.json"
+          gh api "repos/${REPOSITORY}/issues/${number}" > "${report_path}"
+          echo "Using issue/PR #${number} payload as the report."
+        elif [ -n "${INPUT_REPORT}" ]; then
+          report_path="${INPUT_REPORT}"
+        else
+          echo "::error::ProofGate: supply report (a path) or set event-issue: true with an issue number."
+          exit 1
+        fi
+
+        args=(verify --report "${report_path}" --repo "${INPUT_REPO}" --out "${INPUT_OUTPUT_DIR}")
+        if [ -n "${INPUT_IMAGE}" ]; then args+=(--image "${INPUT_IMAGE}"); fi
+        if [ "${INPUT_PULL}" = "true" ]; then args+=(--pull); fi
+        if [ "${INPUT_USE_REPORT_IMAGE}" = "true" ]; then args+=(--use-report-image); fi
+        if [ -n "${INPUT_DOCKERFILE}" ]; then args+=(--dockerfile "${INPUT_DOCKERFILE}"); fi
+        if [ -n "${INPUT_BUILD_CONTEXT}" ]; then args+=(--build-context "${INPUT_BUILD_CONTEXT}"); fi
+        if [ -n "${INPUT_COMPOSE_FILE}" ]; then args+=(--compose-file "${INPUT_COMPOSE_FILE}"); fi
+        if [ -n "${INPUT_COMPOSE_SERVICE}" ]; then args+=(--compose-service "${INPUT_COMPOSE_SERVICE}"); fi
+        if [ -n "${INPUT_DEVCONTAINER}" ]; then args+=(--devcontainer "${INPUT_DEVCONTAINER}"); fi
+        if [ "${INPUT_ALLOW_BUILD_NETWORK}" = "true" ]; then args+=(--allow-build-network); fi
+        if [ -n "${INPUT_ISOLATION}" ]; then args+=(--isolation "${INPUT_ISOLATION}"); fi
+        if [ -n "${INPUT_CONTAINER_RUNTIME}" ]; then args+=(--container-runtime "${INPUT_CONTAINER_RUNTIME}"); fi
+        if [ "${INPUT_ASSIST}" = "true" ]; then args+=(--assist); fi
+        if [ -n "${INPUT_ASSIST_POLICY}" ]; then args+=(--assist-policy "${INPUT_ASSIST_POLICY}"); fi
+        if [ -n "${INPUT_ASSIST_ENDPOINT}" ]; then args+=(--assist-endpoint "${INPUT_ASSIST_ENDPOINT}"); fi
+        if [ -n "${INPUT_ASSIST_MODEL}" ]; then args+=(--assist-model "${INPUT_ASSIST_MODEL}"); fi
+        if [ -n "${INPUT_ASSIST_KEY_FILE}" ]; then args+=(--assist-key-file "${INPUT_ASSIST_KEY_FILE}"); fi
+        if [ -n "${INPUT_ASSIST_LOG}" ]; then args+=(--assist-log "${INPUT_ASSIST_LOG}"); fi
+        if [ -n "${INPUT_CONFIG}" ]; then args+=(--config "${INPUT_CONFIG}"); fi
+        if [ -n "${INPUT_RUNS}" ]; then args+=(--runs "${INPUT_RUNS}"); fi
+        if [ -n "${INPUT_SIGN_KEY}" ]; then args+=(--sign-key "${INPUT_SIGN_KEY}"); fi
+
+        set +e
+        "${PROOFGATE_BIN}" "${args[@]}" > "${RUNNER_TEMP}/proofgate-stdout.md" 2> "${RUNNER_TEMP}/proofgate-stderr.log"
+        code=$?
+        set -e
+        if [ -s "${RUNNER_TEMP}/proofgate-stderr.log" ]; then
+          cat "${RUNNER_TEMP}/proofgate-stderr.log" >&2
+        fi
+        echo "exit-code=${code}" >> "${GITHUB_OUTPUT}"
+        echo "ProofGate exit code: ${code}"
+
+        case "${INPUT_OUTPUT_DIR}" in
+          /*) bundle_dir="${INPUT_OUTPUT_DIR}" ;;
+          *)  bundle_dir="${GITHUB_WORKSPACE}/${INPUT_OUTPUT_DIR}" ;;
+        esac
+        if [ -f "${bundle_dir}/bundle.json" ]; then
+          verdict="$(jq -r '.verdict // empty' "${bundle_dir}/bundle.json")"
+          if [ -z "${verdict}" ]; then
+            echo "::error::ProofGate produced bundle.json without a verdict."
+            exit 1
+          fi
+          {
+            echo "bundle-exists=true"
+            echo "verdict=${verdict}"
+            echo "bundle-path=${bundle_dir}/bundle.json"
+            echo "summary-path=${bundle_dir}/bundle.md"
+          } >> "${GITHUB_OUTPUT}"
+          echo "ProofGate verdict: ${verdict}"
+        else
+          no_bundle_verdict=""
+          if [ "${code}" -eq 3 ]; then
+            no_bundle_verdict="needs_information"
+          fi
+          {
+            echo "bundle-exists=false"
+            echo "verdict=${no_bundle_verdict}"
+            echo "bundle-path="
+            echo "summary-path="
+          } >> "${GITHUB_OUTPUT}"
+        fi
+
+    - name: Verify evidence bundle consistency
+      if: ${{ steps.verify.outputs.bundle-exists == 'true' }}
+      shell: bash
+      env:
+        PROOFGATE_BIN: ${{ runner.temp }}/proofgate
+        BUNDLE_PATH: ${{ steps.verify.outputs.bundle-path }}
+      run: '"${PROOFGATE_BIN}" bundle verify --bundle "${BUNDLE_PATH}"'
+
+    - name: Evaluate policy
+      id: policy
+      if: ${{ inputs.policy != '' && steps.verify.outputs.verdict != '' }}
+      shell: bash
+      env:
+        PROOFGATE_BIN: ${{ runner.temp }}/proofgate
+        POLICY_PATH: ${{ inputs.policy }}
+        BUNDLE_EXISTS: ${{ steps.verify.outputs.bundle-exists }}
+        BUNDLE_PATH: ${{ steps.verify.outputs.bundle-path }}
+        VERDICT: ${{ steps.verify.outputs.verdict }}
+      run: |
+        set -euo pipefail
+        args=(policy evaluate --policy "${POLICY_PATH}" --format json)
+        if [ "${BUNDLE_EXISTS}" = "true" ]; then
+          args+=(--bundle "${BUNDLE_PATH}")
+        else
+          args+=(--verdict "${VERDICT}")
+        fi
+        policy_json="${RUNNER_TEMP}/proofgate-policy.json"
+        message_file="${RUNNER_TEMP}/proofgate-policy-message.md"
+        "${PROOFGATE_BIN}" "${args[@]}" > "${policy_json}"
+        cat "${policy_json}"
+        action="$(jq -r '.action // empty' "${policy_json}")"
+        labels="$(jq -c '.labels // []' "${policy_json}")"
+        message="$(jq -r '.message // empty' "${policy_json}")"
+        printf '%s' "${message}" > "${message_file}"
+        comment_required="false"
+        if [ -n "${message}" ]; then
+          comment_required="true"
+        fi
+        {
+          echo "action=${action}"
+          echo "labels=${labels}"
+          echo "message-file=${message_file}"
+          echo "comment-required=${comment_required}"
+        } >> "${GITHUB_OUTPUT}"
+        echo "Policy decision: action=${action} labels=${labels} follow-up=${comment_required}"
+
+    - name: Apply policy labels
+      id: labels
+      if: ${{ steps.policy.outputs.action != '' && steps.policy.outputs.labels != '' && steps.policy.outputs.labels != '[]' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token || github.token }}
+        LABELS_JSON: ${{ steps.policy.outputs.labels }}
+        COMMENT_TARGET: ${{ inputs.issue-number }}
+        EVENT_ISSUE: ${{ github.event.issue.number }}
+        EVENT_PR_NUMBER: ${{ github.event.pull_request.number }}
+        EVENT_NUMBER: ${{ github.event.number }}
+        REPOSITORY: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+        number="${COMMENT_TARGET:-${EVENT_ISSUE:-${EVENT_PR_NUMBER:-${EVENT_NUMBER:-}}}}"
+        if [ -z "$number" ]; then
+          echo "::error::ProofGate: policy routing requires an issue or pull request number; pass issue-number."
+          exit 1
+        fi
+        printf '%s' "${LABELS_JSON}" | jq '{labels: .}' > "${RUNNER_TEMP}/proofgate-labels.json"
+        gh api --method POST "repos/${REPOSITORY}/issues/${number}/labels" --input "${RUNNER_TEMP}/proofgate-labels.json" >/dev/null
+        echo "labels-applied=true" >> "${GITHUB_OUTPUT}"
+        echo "Applied policy labels to #${number}: ${LABELS_JSON}"
+
+    - name: Post policy follow-up
+      id: policy-comment
+      if: ${{ steps.policy.outputs.comment-required == 'true' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token || github.token }}
+        COMMENT_TARGET: ${{ inputs.issue-number }}
+        EVENT_ISSUE: ${{ github.event.issue.number }}
+        EVENT_PR_NUMBER: ${{ github.event.pull_request.number }}
+        EVENT_NUMBER: ${{ github.event.number }}
+        REPOSITORY: ${{ github.repository }}
+        MESSAGE_PATH: ${{ steps.policy.outputs.message-file }}
+      run: |
+        set -euo pipefail
+        number="${COMMENT_TARGET:-${EVENT_ISSUE:-${EVENT_PR_NUMBER:-${EVENT_NUMBER:-}}}}"
+        if [ -z "$number" ]; then
+          echo "::error::ProofGate: policy follow-up requires an issue or pull request number; pass issue-number."
+          exit 1
+        fi
+        if [ ! -f "${MESSAGE_PATH}" ]; then
+          echo "::error::ProofGate: policy follow-up message ${MESSAGE_PATH} does not exist."
+          exit 1
+        fi
+        jq -Rs '{body: .}' "${MESSAGE_PATH}" > "${RUNNER_TEMP}/proofgate-policy-comment.json"
+        gh api --method POST "repos/${REPOSITORY}/issues/${number}/comments" --input "${RUNNER_TEMP}/proofgate-policy-comment.json" >/dev/null
+        echo "comment-posted=true" >> "${GITHUB_OUTPUT}"
+        echo "Posted policy follow-up comment on #${number}."
+
+    - name: Upload evidence bundle
+      id: upload
+      if: ${{ steps.verify.outputs.bundle-exists == 'true' }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.output-dir }}
+        if-no-files-found: error
+        retention-days: ${{ inputs.retention-days }}
+        include-hidden-files: true
+
+    - name: Post opt-in comment
+      id: comment
+      if: ${{ inputs.comment == 'true' && steps.verify.outputs.bundle-exists == 'true' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token || github.token }}
+        COMMENT_TARGET: ${{ inputs.issue-number }}
+        EVENT_ISSUE: ${{ github.event.issue.number }}
+        EVENT_PR_NUMBER: ${{ github.event.pull_request.number }}
+        EVENT_NUMBER: ${{ github.event.number }}
+        REPOSITORY: ${{ github.repository }}
+        COMMENT_BODY_PATH: ${{ steps.verify.outputs.summary-path }}
+      run: |
+        set -euo pipefail
+        number="${COMMENT_TARGET:-${EVENT_ISSUE:-${EVENT_PR_NUMBER:-${EVENT_NUMBER:-}}}}"
+        if [ -z "$number" ]; then
+          echo "::error::ProofGate: comment=true but no issue or pull request number was found; pass issue-number."
+          exit 1
+        fi
+        if [ ! -f "${COMMENT_BODY_PATH}" ]; then
+          echo "::error::ProofGate: comment summary ${COMMENT_BODY_PATH} does not exist."
+          exit 1
+        fi
+        jq -Rs '{body: .}' "${COMMENT_BODY_PATH}" > "${RUNNER_TEMP}/proofgate-comment.json"
+        gh api --method POST "repos/${REPOSITORY}/issues/${number}/comments" --input "${RUNNER_TEMP}/proofgate-comment.json" >/dev/null
+        echo "comment-posted=true" >> "${GITHUB_OUTPUT}"
+        echo "Posted opt-in ProofGate comment on #${number}."
+
+    - name: Publish result
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        BUNDLE_EXISTS: ${{ steps.verify.outputs.bundle-exists }}
+        EXIT_CODE: ${{ steps.verify.outputs.exit-code }}
+        VERDICT: ${{ steps.verify.outputs.verdict }}
+        SUMMARY_PATH: ${{ steps.verify.outputs.summary-path }}
+        ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        FAIL_ON_NOT_REPRODUCED: ${{ inputs.fail-on-not-reproduced }}
+        POLICY_ACTION: ${{ steps.policy.outputs.action }}
+        POLICY_LABELS: ${{ steps.policy.outputs.labels }}
+        POLICY_LABELS_APPLIED: ${{ steps.labels.outputs.labels-applied }}
+        POLICY_COMMENT_REQUIRED: ${{ steps.policy.outputs.comment-required }}
+        POLICY_COMMENT_POSTED: ${{ steps.policy-comment.outputs.comment-posted }}
+      run: |
+        set -euo pipefail
+        if [ "${BUNDLE_EXISTS}" != "true" ]; then
+          if [ -n "${POLICY_ACTION}" ]; then
+            {
+              echo ""
+              echo "## ProofGate policy result"
+              echo ""
+              echo "**Verdict:** ${VERDICT}"
+              echo ""
+              echo "Policy action: ${POLICY_ACTION} (labels applied: ${POLICY_LABELS_APPLIED:-false}; follow-up posted: ${POLICY_COMMENT_POSTED:-false})."
+              echo ""
+              echo "No evidence bundle was produced (exit code ${EXIT_CODE}). Policy routing handled this verification; see the policy labels and follow-up above."
+            } >> "${GITHUB_STEP_SUMMARY}"
+            echo "ProofGate policy handled verdict=${VERDICT} action=${POLICY_ACTION}; no evidence bundle was produced."
+            exit 0
+          fi
+          echo "::error::ProofGate did not produce an evidence bundle (exit code: ${EXIT_CODE:-none}) and no policy routing was applied. Review the error output above; no artifact or comment was produced."
+          exit 1
+        fi
+        if [ -f "${SUMMARY_PATH}" ]; then
+          cat "${SUMMARY_PATH}" >> "${GITHUB_STEP_SUMMARY}"
+        fi
+        {
+          echo ""
+          echo "---"
+          echo ""
+          echo "**ProofGate outputs:** verdict \`${VERDICT}\`, exit code \`${EXIT_CODE}\`"
+          if [ -n "${POLICY_ACTION}" ]; then
+            echo ""
+            echo "Policy action: ${POLICY_ACTION} (labels applied: ${POLICY_LABELS_APPLIED:-false}; follow-up posted: ${POLICY_COMMENT_POSTED:-false})."
+          fi
+          if [ -n "${ARTIFACT_URL}" ]; then
+            echo ""
+            echo "Evidence artifact: ${ARTIFACT_URL}"
+          fi
+        } >> "${GITHUB_STEP_SUMMARY}"
+        echo "ProofGate result: verdict=${VERDICT} exit-code=${EXIT_CODE}"
+        case "${EXIT_CODE}" in
+          0)
+            echo "ProofGate reproduced the claimed behavior."
+            ;;
+          2)
+            if [ "${FAIL_ON_NOT_REPRODUCED}" = "true" ]; then
+              echo "::error::ProofGate verdict is not_reproduced and fail-on-not-reproduced=true. This does not mean the report is false; the signal was not observed under the recorded conditions."
+              exit 1
+            fi
+            echo "::notice::ProofGate verdict is not_reproduced. This does not mean the report is false; the signal was not observed under the recorded conditions."
+            ;;
+          4)
+            echo "::warning::ProofGate verdict is inconclusive. Review the bundle's runs, logs and limitations before triage."
+            ;;
+          3)
+            if [ -n "${POLICY_ACTION}" ]; then
+              echo "ProofGate needs information; policy action ${POLICY_ACTION} handled the result."
+              exit 0
+            fi
+            echo "::error::ProofGate needs information; no evidence bundle was produced. Review the error output above."
+            exit 1
+            ;;
+          *)
+            echo "::error::ProofGate failed operationally (exit ${EXIT_CODE}); no usable verification result was produced."
+            exit 1
+            ;;
+        esac
