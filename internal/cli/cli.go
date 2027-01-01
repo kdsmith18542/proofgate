@@ -77,8 +77,15 @@ func fallbackArch() string {
 }
 
 // Run executes one CLI invocation without the program name and returns its
-// process exit code. It never calls os.Exit and never reads host secrets.
+// process exit code. It never calls os.Exit and never reads host secrets. All
+// diagnostics go through a logWriter, because they can quote report text.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer, deps Deps) int {
+	safe := &logWriter{w: stderr}
+	defer func() { _ = safe.Flush() }()
+	return run(ctx, args, stdout, safe, deps)
+}
+
+func run(ctx context.Context, args []string, stdout, stderr io.Writer, deps Deps) int {
 	if len(args) == 0 {
 		printUsage(stderr)
 		return ExitError

@@ -328,7 +328,11 @@ runs:
           /*) bundle_dir="${INPUT_OUTPUT_DIR}" ;;
           *)  bundle_dir="${GITHUB_WORKSPACE}/${INPUT_OUTPUT_DIR}" ;;
         esac
-        if [ -f "${bundle_dir}/bundle.json" ]; then
+        # Only these exit codes mean this run wrote a bundle. Anything else in the
+        # output directory is left over and must not be reported as the result.
+        bundle_written="false"
+        case "${code}" in 0|2|4) bundle_written="true" ;; esac
+        if [ "${bundle_written}" = "true" ] && [ -f "${bundle_dir}/bundle.json" ]; then
           verdict="$(jq -r '.verdict // empty' "${bundle_dir}/bundle.json")"
           if [ -z "${verdict}" ]; then
             echo "::error::ProofGate produced bundle.json without a verdict."
