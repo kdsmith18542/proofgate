@@ -129,7 +129,7 @@ printf 'version: 1\ntimeout_seconds: 1\nruns_per_phase: 1\n' > timeout.yml
 "$bin" keygen --out keys/ed >/dev/null
 "$bin" keygen --out keys/hybrid --scheme hybrid >/dev/null
 "$bin" keygen --out keys/next > keys/next.keygen.txt
-new_id=$(sed -n 's/^[[:space:]]*key id: //p' keys/next.keygen.txt)
+new_id=$(sed -n 's/^[[:space:]]*key id:[[:space:]]*//p' keys/next.keygen.txt)
 case "$new_id" in
   [0-9a-f][0-9a-f]*) [ "${#new_id}" -eq 64 ] || fail "could not read the new key's id" ;;
   *) fail "could not read the new key's id" ;;
