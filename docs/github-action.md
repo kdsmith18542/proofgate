@@ -123,6 +123,8 @@ Write keys from repository secrets to files in an earlier step.
 | `needs_information` | Fails, unless a policy handles it; no bundle |
 | Operational error | Fails; no bundle |
 
+Posted summaries show mentions, links and issue references from the report as code, so they notify nobody and cannot be clicked.
+
 The action checks the bundle's consistency but not its signature. To confirm who signed it, download the artifact and run [`bundle verify --public-key`](signatures.md#signing-and-verifying).
 
 ## Policy routing

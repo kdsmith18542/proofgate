@@ -22,6 +22,7 @@ A compromise of anything trusted is outside this model. Report-controlled comman
 | Exposure of host secrets | Containers get a fixed environment, with no host variables, credentials or Docker socket. | A snapshot, image or build context may itself contain secrets. |
 | Secrets in logs and bundles | Logs are size-limited. Common token, key and password formats are redacted from logs and error messages. | Redaction is best effort. Unknown, encoded or split secrets can remain. |
 | Unsafe repository contents | Snapshots reject absolute paths, `..` and links, and limit file count and size. | Git and its attribute handling are trusted. |
+| Report text in comments and summaries | In `bundle.md`, text that could be a link, mention, issue reference, HTML or Markdown syntax is written as code, so GitHub does not link it or notify anyone. | The text itself is still shown. |
 | Malformed reports | Reports are limited to 4 MiB and parsed strictly. | A parser bug could exhaust memory or CPU. |
 | Resource exhaustion | Memory, CPU, process, time, `/tmp` and log limits apply, with at most 50 runs per phase. | Limits depend on the host's cgroup configuration. Image size is not limited. |
 | Misleading results | Runs are never retried silently. Timeouts, errors and conflicting runs produce `inconclusive`. | Exit codes are the only signal, so a faulty recipe can mislead. |
