@@ -11,7 +11,7 @@ ProofGate checks whether a vulnerability report can be reproduced before anyone 
 
 No reproducible proof, no triage.
 
-**Status:** early development. No release has been published; the CLI, configuration and bundle format may change.
+**Status:** version 0.1.0, early development. The CLI, configuration and bundle format may change between versions.
 
 ## What it does
 
@@ -98,7 +98,7 @@ go vet ./...
 gofmt -l .
 ```
 
-These tests run offline and do not need Docker. The [quickstart](docs/quickstart.md#live-docker-tests) describes the opt-in live Docker tests.
+These tests run offline and do not need Docker. CI also runs [`govulncheck`](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck) to find known vulnerabilities in the Go packages. The [quickstart](docs/quickstart.md#live-docker-tests) describes the opt-in live Docker tests.
 
 ## License
 

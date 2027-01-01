@@ -1,10 +1,10 @@
 {
   "schema_version": "0.1.0",
-  "bundle_id": "c40cc0b10580870e473858ec4815fb396d6398e7edc500319e25ce2cda761d8c",
+  "bundle_id": "76e7599680858c677b72b9627095774af38ae7f6879a457d155aafd2803384de",
   "created_at": "2026-12-15T18:42:10Z",
   "generator": {
     "name": "proofgate",
-    "version": "0.1.0-dev"
+    "version": "0.1.0"
   },
   "subject": {
     "repo": "example.invalid/example/checkout-api",

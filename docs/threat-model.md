@@ -33,7 +33,7 @@ A compromise of anything trusted is outside this model. Report-controlled comman
 | Prompt injection with `--assist` | The model can only run sandboxed commands, propose a recipe or stop, within a step limit. An allowlist controls which reports may use it. | A manipulated model can propose a poor recipe. Review the assistant log. |
 | Data sent to a model endpoint | Off by default. Uses HTTPS or loopback only, without redirects or environment proxies. | Report excerpts and redacted output leave the host under the provider's terms. |
 | History disclosure | Only metadata is stored, in a local file. | The database is not encrypted and includes repository names and paths. |
-| Dependencies | Versions are pinned in `go.mod` and `go.sum`. | Dependencies and container images are trusted inputs. |
+| Dependencies | Versions are pinned in `go.mod` and `go.sum`. CI runs `govulncheck` and fails if the code can reach a known vulnerability. | Dependencies and container images are trusted inputs. |
 
 ## Operator guidance
 

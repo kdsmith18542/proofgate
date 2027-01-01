@@ -2,9 +2,9 @@
 
 **Verdict:** reproduced
 
-**Bundle ID:** `c40cc0b10580870e473858ec4815fb396d6398e7edc500319e25ce2cda761d8c`
+**Bundle ID:** `76e7599680858c677b72b9627095774af38ae7f6879a457d155aafd2803384de`
 **Created at:** `2026-12-15T18:42:10Z`
-**Generator:** proofgate `0.1.0-dev`
+**Generator:** proofgate `0.1.0`
 **Signature:** none (unsigned bundle; bundle ID is not an authenticity proof)
 
 ## Claim

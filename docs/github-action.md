@@ -41,7 +41,7 @@ jobs:
           comment: true
 ```
 
-No release has been tagged. Replace `@main` with a full commit SHA to pin the action.
+Replace `@main` with a full commit SHA to pin the action.
 
 This repository includes two complete workflows: [verification](../.github/workflows/proofgate-demo.yml) and [policy routing](../.github/workflows/proofgate-policy-demo.yml).
 
