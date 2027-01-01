@@ -98,6 +98,68 @@ func TestLiveCLIVerify(t *testing.T) {
 		}
 	})
 
+	t.Run("symbolic links resolve inside the sandbox", func(t *testing.T) {
+		repo := t.TempDir()
+		git(t, repo, "init", "-b", "main")
+		git(t, repo, "config", "user.name", "ProofGate Test")
+		git(t, repo, "config", "user.email", "proofgate-test@example.invalid")
+		git(t, repo, "config", "commit.gpgsign", "false")
+		if err := os.Mkdir(filepath.Join(repo, "versions"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"vulnerable", "patched"} {
+			if err := os.WriteFile(filepath.Join(repo, "versions", name), []byte(name+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// The two commits differ only in where the link "current" points.
+		commit := func(target string) string {
+			_ = os.Remove(filepath.Join(repo, "current"))
+			if err := os.Symlink(target, filepath.Join(repo, "current")); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			git(t, repo, "add", "-A")
+			git(t, repo, "commit", "-m", target)
+			return git(t, repo, "rev-parse", "HEAD")
+		}
+		if err := os.Symlink("versions", filepath.Join(repo, "folder")); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		if err := os.Symlink("missing", filepath.Join(repo, "dangling")); err != nil {
+			t.Fatal(err)
+		}
+		base := commit("folder/vulnerable")
+		head := commit("folder/patched")
+		report := writeTestReport(t, t.TempDir(), reportOptions{
+			base:    base,
+			head:    head,
+			image:   image,
+			runsSet: true,
+			runs:    1,
+			command: []string{"sh", "-c", `
+				test -L current && test -L dangling && test ! -e dangling || exit 9
+				if echo changed > current 2>/dev/null; then exit 8; fi
+				if grep -q vulnerable current; then exit 1; fi
+				grep -q patched current || exit 7`},
+		})
+		outDir := filepath.Join(t.TempDir(), "links")
+		code, stdout, stderr := runCLI(t, Deps{}, "verify", "--use-report-image", "--report", report, "--repo", repo, "--out", outDir)
+		if code != ExitOK {
+			t.Fatalf("verify exit=%d, want 0\nstderr:\n%s\nstdout (tail):\n%s", code, stderr, lastLines(stdout, 20))
+		}
+		raw, err := os.ReadFile(filepath.Join(outDir, "bundle.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := evidence.VerifyBundleJSON(raw, nil)
+		if err != nil {
+			t.Fatalf("live bundle verification: %v", err)
+		}
+		if b.Verdict != model.VerdictReproduced || b.PatchCheck == nil || !b.PatchCheck.Passed {
+			t.Fatalf("bundle verdict=%s patch=%+v runs=%+v", b.Verdict, b.PatchCheck, b.Runs)
+		}
+	})
+
 	t.Run("not reproduced exit code and bundle", func(t *testing.T) {
 		repo, base, _ := newTestRepo(t)
 		report := writeTestReport(t, t.TempDir(), reportOptions{

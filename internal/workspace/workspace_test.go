@@ -233,7 +233,6 @@ func TestExtractTarRejectsUnsafeEntries(t *testing.T) {
 		"nested traversal": {{name: "a/../../escape.txt", body: "x"}},
 		"absolute":         {{name: "/tmp/escape.txt", body: "x"}},
 		"backslash":        {{name: "a\\b.txt", body: "x"}},
-		"symlink":          {{name: "link", typeflag: tar.TypeSymlink, linkname: "../../etc/passwd"}},
 		"hardlink":         {{name: "link", typeflag: tar.TypeLink, linkname: "target"}},
 		"fifo":             {{name: "pipe", typeflag: tar.TypeFifo}},
 	}

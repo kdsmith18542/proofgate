@@ -29,7 +29,7 @@ ProofGate turns an untrusted vulnerability report into a claim and a recipe, run
 
 1. Parse and validate the report. Report URLs are never fetched.
 2. Check the Docker daemon and the requested isolation profile.
-3. Export the base commit, and the patched commit if given, into read-only snapshots. The working tree is not touched.
+3. Export the base commit, and the patched commit if given, into read-only snapshots. The working tree is not touched. See [repository snapshots](#repository-snapshots).
 4. Resolve the sandbox image.
 5. Run the recipe `runs_per_phase` times on each commit.
 6. Evaluate the verdict and the patch check.
@@ -37,6 +37,19 @@ ProofGate turns an untrusted vulnerability report into a claim and a recipe, run
 8. Write the logs and `bundle.md`, then `bundle.json` last.
 
 If the report cannot be verified as given, ProofGate exits `3` without a bundle. Operational failures before the first run exit `1` without a bundle. Once runs have started, a bundle is written for every verdict, and a run that could not start is recorded as an error.
+
+## Repository snapshots
+
+A snapshot contains the files, directories and symbolic links of one commit, up to 100,000 entries and 1 GiB. Submodules appear as empty directories.
+
+A symbolic link must be relative and must resolve inside the snapshot, including through other links. Its target may be missing. ProofGate refuses a commit if it contains:
+
+- an absolute link, or one that leads outside the repository at any step
+- a loop, or a link that follows more than 8 links
+- a link whose path conflicts with another entry, or whose target contains a backslash or is longer than 1,024 bytes
+- more than 10,000 links
+
+Links are created after all files are written, so nothing is written through a link. On Windows hosts, a commit that contains any symbolic link is refused.
 
 ## Recipes
 
@@ -126,7 +139,7 @@ Reports that already have a recipe never use the model.
 
 ## Not supported
 
-- Repositories that contain symbolic links
+- Symbolic links that are absolute, leave the repository or form a loop, and any symbolic links on Windows hosts
 - Dev container features, lifecycle commands and mounts
 - Multiple Compose files, build arguments and build secrets
 - Direct Firecracker or Kubernetes execution
