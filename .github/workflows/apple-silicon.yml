@@ -1,0 +1,53 @@
+name: apple-silicon
+
+# The cross-platform test job from ci.yml on an Apple silicon Mac, once a night.
+# Like DotProof's nightly workflow, this is separate because GitHub-hosted
+# Apple silicon runners are not reliably available for pull requests.
+on:
+  schedule:
+    - cron: "17 4 * * *" # 04:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apple-silicon:
+    name: Apple silicon
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted Go files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test with race detector
+        run: go test -race -timeout 10m ./...
+
+      - name: Build and smoke-test the CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^[[:space:]]*Version = "\(.*\)"/\1/p' internal/version/version.go)
+          commit=$(git rev-parse --short HEAD)
+          mkdir -p bin
+          go build -trimpath \
+            -ldflags "-s -w -X proofgate/internal/version.Version=${version} -X proofgate/internal/version.Commit=${commit}" \
+            -o bin/proofgate ./cmd/proofgate
+          bin/proofgate version
+          bin/proofgate bundle verify --bundle examples/evidence-bundle.example.json

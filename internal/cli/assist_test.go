@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -216,10 +217,12 @@ func TestVerifyAssistCompletesMissingRecipeAndLogsActions(t *testing.T) {
 			t.Errorf("bundle.json leaked %q", canary)
 		}
 	}
-	if info, err := os.Stat(logPath); err != nil {
-		t.Fatal(err)
-	} else if info.Mode().Perm() != 0o600 {
-		t.Errorf("standalone log mode = %o, want 600", info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		if info, err := os.Stat(logPath); err != nil {
+			t.Fatal(err)
+		} else if info.Mode().Perm() != 0o600 {
+			t.Errorf("standalone log mode = %o, want 600", info.Mode().Perm())
+		}
 	}
 }
 
