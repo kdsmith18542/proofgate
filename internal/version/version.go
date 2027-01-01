@@ -7,7 +7,7 @@ import "proofgate/internal/model"
 //
 //	-X proofgate/internal/version.Version=0.1.0 -X proofgate/internal/version.Commit=$(git rev-parse --short HEAD)
 var (
-	Version = "0.1.0-dev"
+	Version = "0.1.0"
 	Commit  = "local"
 )
 

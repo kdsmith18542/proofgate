@@ -5,8 +5,8 @@ security reports about ProofGate itself seriously.
 
 ## Supported versions
 
-ProofGate is pre-release software. Security fixes are made on `main`; no
-released version is currently supported.
+ProofGate is at an early stage. Security fixes are made on `main` and are not
+backported to earlier versions.
 
 ## Reporting a vulnerability
 
@@ -56,7 +56,7 @@ minimal and stop once you have enough evidence to demonstrate the issue.
 
 ## What to expect
 
-This is a volunteer, pre-release project with no bug-bounty program and no
+This is a volunteer, early-stage project with no bug-bounty program and no
 guaranteed response time. We will try to acknowledge a report, assess it,
 coordinate a fix and disclose it responsibly. Please allow time for a fix
 before public disclosure. Credit can be given if you want it.

@@ -99,6 +99,23 @@ jobs:
           path: artifacts/tested.txt
           if-no-files-found: error
 
+  vulnerabilities:
+    name: known vulnerabilities
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # Fails only when ProofGate's code can reach a vulnerable function in a
+      # dependency or the standard library.
+      - name: Run govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
   package:
     name: package
     runs-on: ubuntu-24.04
@@ -414,7 +431,7 @@ jobs:
   go_checks:
     name: Go checks
     if: always()
-    needs: [test, package, docker_live, cross_verify, coverage]
+    needs: [test, vulnerabilities, package, docker_live, cross_verify, coverage]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -424,6 +441,7 @@ jobs:
           set -euo pipefail
           results=(
             "${{ needs.test.result }}"
+            "${{ needs.vulnerabilities.result }}"
             "${{ needs.package.result }}"
             "${{ needs.docker_live.result }}"
             "${{ needs.cross_verify.result }}"
