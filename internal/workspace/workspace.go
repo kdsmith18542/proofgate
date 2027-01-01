@@ -33,10 +33,14 @@ var (
 	// ErrInvalidRepoPath means the repository path is missing or unreadable.
 	ErrInvalidRepoPath = errors.New("invalid repository path")
 	// ErrUnsafeArchive means the archive contains a path or entry type that
-	// ProofGate refuses to materialise (traversal, absolute path, link, etc.).
+	// ProofGate refuses to materialise (traversal, absolute path, a symbolic
+	// link that leaves the snapshot, hard link, etc.).
 	ErrUnsafeArchive = errors.New("unsafe archive")
 	// ErrSnapshotLimit means the archive exceeds the file-count or byte cap.
 	ErrSnapshotLimit = errors.New("snapshot limit exceeded")
+	// ErrLinksUnsupported means the commit contains a symbolic link and this
+	// host cannot reproduce it faithfully.
+	ErrLinksUnsupported = errors.New("symbolic links are not supported on Windows hosts")
 )
 
 const (
@@ -196,8 +200,10 @@ func archiveAndExtract(ctx context.Context, absRepo, fullCommit, dir string, lim
 }
 
 // extractTar materialises a git-archive tar stream under root. It accepts only
-// regular files and directories with safe relative paths. Links, devices,
-// sparse entries, absolute paths, traversal and backslashes are rejected. File
+// regular files, directories and symbolic links with safe relative paths. Links
+// must resolve inside the snapshot and are created last; see snapshotLinks. Hard
+// links, devices, sparse entries, absolute paths, traversal and backslashes are
+// rejected. File
 // modes are normalised to world-readable (0644) or world-executable (0755) so
 // the non-root container user can read the snapshot.
 func extractTar(ctx context.Context, root string, r io.Reader, limits archiveLimits) error {
@@ -205,6 +211,7 @@ func extractTar(ctx context.Context, root string, r io.Reader, limits archiveLim
 	root = filepath.Clean(root)
 	entries := 0
 	var total int64
+	var links snapshotLinks
 
 	for {
 		if err := ctx.Err(); err != nil {
@@ -212,7 +219,7 @@ func extractTar(ctx context.Context, root string, r io.Reader, limits archiveLim
 		}
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return nil
+			return links.create(ctx, root)
 		}
 		if err != nil {
 			return fmt.Errorf("%w: read archive: %v", ErrUnsafeArchive, err)
@@ -251,6 +258,10 @@ func extractTar(ctx context.Context, root string, r io.Reader, limits archiveLim
 			if err := os.Chmod(target, 0o755); err != nil {
 				return fmt.Errorf("set snapshot directory permissions %q: %w", clean, err)
 			}
+		case tar.TypeSymlink:
+			if err := links.add(clean, hdr.Linkname); err != nil {
+				return err
+			}
 		case tar.TypeReg, tar.TypeRegA:
 			if hdr.Size < 0 {
 				return fmt.Errorf("%w: file %q has a negative size", ErrUnsafeArchive, clean)
@@ -286,7 +297,7 @@ func extractTar(ctx context.Context, root string, r io.Reader, limits archiveLim
 			}
 			total += hdr.Size
 		default:
-			return fmt.Errorf("%w: entry %q has unsupported tar type %q (only regular files and directories are allowed)", ErrUnsafeArchive, hdr.Name, string(hdr.Typeflag))
+			return fmt.Errorf("%w: entry %q has unsupported tar type %q (only regular files, directories and symbolic links are allowed)", ErrUnsafeArchive, hdr.Name, string(hdr.Typeflag))
 		}
 	}
 }

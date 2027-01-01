@@ -166,7 +166,8 @@ For `PROOFGATE_LIVE_ISOLATION=other`, also set `PROOFGATE_LIVE_CONTAINER_RUNTIME
 | No pinned or operator-chosen container image | Pass `--image` or a build source. The report's own image is used only with `--use-report-image`. |
 | Invalid sandbox image source | The build definition uses only the [supported fields](architecture.md#sandbox-images). |
 | Sandbox image preparation failed | The pull or build failed or timed out. Build steps have no network unless you pass `--allow-build-network`. |
-| Unsafe archive, symlink | The commit contains a symbolic link, which is not supported. |
+| Unsafe archive, symbolic link | The named link is absolute, leaves the repository or forms a loop. See [repository snapshots](architecture.md#repository-snapshots). |
+| Symbolic links are not supported on Windows hosts | Run ProofGate on Linux or macOS, or in WSL 2, for this commit. |
 | `inconclusive` with timeouts | The recipe does not hang; then raise `timeout_seconds`. |
 | Patch check did not pass | Read `patch_check.note` in the bundle. |
 | Requested isolation is not available | The Docker daemon reports the runtime or rootless mode. ProofGate does not fall back to a weaker profile. |
