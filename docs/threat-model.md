@@ -25,6 +25,7 @@ A compromise of anything trusted is outside this model. Report-controlled comman
 | Malformed reports | Reports are limited to 4 MiB and parsed strictly. | A parser bug could exhaust memory or CPU. |
 | Resource exhaustion | Memory, CPU, process, time, `/tmp` and log limits apply, with at most 50 runs per phase. | Limits depend on the host's cgroup configuration. Image size is not limited. |
 | Misleading results | Runs are never retried silently. Timeouts, errors and conflicting runs produce `inconclusive`. | Exit codes are the only signal, so a faulty recipe can mislead. |
+| Report text in comments and summaries | In `bundle.md`, text that could be a link, mention, issue reference, HTML or Markdown syntax is written as code, so GitHub does not link it or notify anyone. | The text itself is still shown. |
 | Changed evidence | The bundle ID, signature and log hashes are checked by `bundle verify`. | An unsigned bundle has no authenticity. A signature is only as trustworthy as the public key's source. |
 | A future break of Ed25519 | The hybrid scheme also requires an ML-DSA-65 signature. | Ed25519 is the default, so hybrid keys must be chosen. |
 | Stolen signing keys | Private keys are written with mode `0600` and never logged. Key rotation and revocation lists are supported. | There is no HSM support. Verifiers need the current revocation list. |

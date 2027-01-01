@@ -636,13 +636,13 @@ func TestRenderMarkdownEscapesUntrustedContent(t *testing.T) {
 	in.Recipe.Command = []string{"sh", "-c", "echo a|b"}
 	built := sealedBuilt(t, in)
 	md := RenderMarkdown(built.Bundle)
-	if strings.Contains(md, "<script>") {
-		t.Fatal("raw script tag appeared in Markdown")
+	if want := "> `#` Heading `<script>alert(1)</script>` `[link](https://evil.invalid)` `|` pipe\n"; !strings.Contains(md, want) {
+		t.Fatalf("Markdown summary line is not %q:\n%s", want, md)
 	}
-	if strings.Contains(md, "](https://evil.invalid)") {
-		t.Fatal("raw Markdown link appeared in Markdown")
+	if want := "| `[\"sh\",\"-c\",\"echo a`\\|`b\"]` |"; !strings.Contains(md, want) {
+		t.Fatalf("Markdown command cell is not %q:\n%s", want, md)
 	}
-	if !strings.Contains(md, "&lt;script&gt;") || !strings.Contains(md, "does **not** mean the report is false") {
+	if !strings.Contains(md, "does **not** mean the report is false") {
 		t.Fatalf("Markdown missing escaped summary or not_reproduced scope statement:\n%s", md)
 	}
 	for _, limitation := range built.Bundle.Limitations {
@@ -651,7 +651,7 @@ func TestRenderMarkdownEscapesUntrustedContent(t *testing.T) {
 			t.Errorf("Markdown missing limitation %q", limitation)
 		}
 	}
-	if !strings.Contains(md, `not\_reproduced`) {
+	if !strings.Contains(md, "`not_reproduced`") {
 		t.Fatal("Markdown missing verdict")
 	}
 }
