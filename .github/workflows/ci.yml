@@ -258,6 +258,187 @@ jobs:
           path: artifacts/gate
           if-no-files-found: error
 
+  action:
+    name: GitHub Action (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-amd64
+            os: ubuntu-24.04
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      # Check out the action beside the demo workspace, as another repository would.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: proofgate
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: proofgate/go.mod
+          cache: true
+          cache-dependency-path: proofgate/go.sum
+
+      - name: Pull the pinned test image
+        shell: bash
+        run: docker pull "$PROOFGATE_TEST_IMAGE"
+
+      - name: Build the CLI for fixture setup
+        working-directory: proofgate
+        run: go build -trimpath -o "$RUNNER_TEMP/proofgate" ./cmd/proofgate
+
+      - name: Create synthetic repository, reports and signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$GITHUB_WORKSPACE/action-demo"
+          mkdir -p "$work/repo/repro" "$work/keys"
+          git -C "$work/repo" init -q -b main
+          git -C "$work/repo" config user.name "ProofGate CI"
+          git -C "$work/repo" config user.email "ci@example.invalid"
+          git -C "$work/repo" config commit.gpgsign false
+          git -C "$work/repo" config core.autocrlf false
+          cat > "$work/repo/repro/run.sh" <<'EOF'
+          #!/bin/sh
+          if grep -q '^fixed' value.txt; then
+            echo "PASS: synthetic defect absent"
+            exit 0
+          fi
+          echo "VULNERABLE: synthetic defect present"
+          exit 1
+          EOF
+          printf 'vulnerable\n' > "$work/repo/value.txt"
+          git -C "$work/repo" add -A
+          git -C "$work/repo" commit -q -m "base: synthetic defect"
+          base=$(git -C "$work/repo" rev-parse HEAD)
+          printf 'fixed\n' > "$work/repo/value.txt"
+          git -C "$work/repo" commit -q -am "patch: fix synthetic defect"
+          patch=$(git -C "$work/repo" rev-parse HEAD)
+          cat > "$work/report.json" <<EOF
+          {
+            "report_version": 1,
+            "claim": {
+              "summary": "Synthetic action demo defect",
+              "source": "manual"
+            },
+            "subject": {
+              "repo": "example.invalid/action-demo",
+              "base_commit": "$base",
+              "head_commit": "$patch"
+            },
+            "recipe": {
+              "type": "shell",
+              "command": ["sh", "./repro/run.sh"],
+              "runs_per_phase": 1,
+              "expected_before_exit_code": 1,
+              "expected_after_exit_code": 0
+            }
+          }
+          EOF
+          cat > "$work/not-reproduced.json" <<EOF
+          {
+            "report_version": 1,
+            "claim": {
+              "summary": "Synthetic action demo absent defect",
+              "source": "manual"
+            },
+            "subject": {
+              "repo": "example.invalid/action-demo",
+              "base_commit": "$patch"
+            },
+            "recipe": {
+              "type": "shell",
+              "command": ["sh", "./repro/run.sh"],
+              "runs_per_phase": 1,
+              "expected_before_exit_code": 1,
+              "expected_after_exit_code": 0
+            }
+          }
+          EOF
+          "$RUNNER_TEMP/proofgate" keygen --out "$work/keys"
+
+      - name: Verify a reproduced report with the Action
+        id: reproduced
+        uses: ./proofgate
+        with:
+          report: action-demo/report.json
+          repo: action-demo/repo
+          image: ${{ env.PROOFGATE_TEST_IMAGE }}
+          sign-key: action-demo/keys/ed25519-private.pem
+          output-dir: action-demo-output
+          artifact-name: proofgate-action-reproduced-${{ matrix.name }}
+
+      - name: Check the reproduced Action result
+        shell: bash
+        env:
+          VERDICT: ${{ steps.reproduced.outputs.verdict }}
+          EXIT_CODE: ${{ steps.reproduced.outputs.exit-code }}
+          BUNDLE_PATH: ${{ steps.reproduced.outputs.bundle-path }}
+          SUMMARY_PATH: ${{ steps.reproduced.outputs.summary-path }}
+          ARTIFACT_URL: ${{ steps.reproduced.outputs.artifact-url }}
+        run: |
+          set -euo pipefail
+          test "$VERDICT" = "reproduced"
+          test "$EXIT_CODE" = "0"
+          test -s "$BUNDLE_PATH"
+          test -s "$SUMMARY_PATH"
+          test -n "$ARTIFACT_URL"
+          jq -e '.signature.scheme == "ed25519"' "$BUNDLE_PATH" >/dev/null
+          "$RUNNER_TEMP/proofgate" bundle verify \
+            --bundle "$BUNDLE_PATH" \
+            --public-key action-demo/keys/ed25519-public.pem
+
+      - name: Verify a not-reproduced report with the Action
+        id: not-reproduced
+        continue-on-error: true
+        uses: ./proofgate
+        with:
+          report: action-demo/not-reproduced.json
+          repo: action-demo/repo
+          image: ${{ env.PROOFGATE_TEST_IMAGE }}
+          output-dir: action-demo-not-reproduced
+          artifact-name: proofgate-action-not-reproduced-${{ matrix.name }}
+          fail-on-not-reproduced: true
+
+      - name: Check the not-reproduced Action result
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.not-reproduced.outcome }}
+          VERDICT: ${{ steps.not-reproduced.outputs.verdict }}
+          EXIT_CODE: ${{ steps.not-reproduced.outputs.exit-code }}
+          BUNDLE_PATH: ${{ steps.not-reproduced.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          test "$OUTCOME" = "failure"
+          test "$VERDICT" = "not_reproduced"
+          test "$EXIT_CODE" = "2"
+          test -s "$BUNDLE_PATH"
+          jq -e '.verdict == "not_reproduced"' "$BUNDLE_PATH" >/dev/null
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: proofgate-action-*-${{ matrix.name }}
+          path: kept-action
+
+      - name: Check the uploaded Action artifacts
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          reproduced="kept-action/proofgate-action-reproduced-${PLATFORM}"
+          not_reproduced="kept-action/proofgate-action-not-reproduced-${PLATFORM}"
+          test -s "$reproduced/bundle.json"
+          test -s "$reproduced/bundle.md"
+          test -s "$not_reproduced/bundle.json"
+          jq -e '.verdict == "reproduced" and (.signature.scheme == "ed25519")' "$reproduced/bundle.json" >/dev/null
+          jq -e '.verdict == "not_reproduced"' "$not_reproduced/bundle.json" >/dev/null
+          echo "Action artifacts verified on ${PLATFORM}."
+
   cross_verify:
     name: cross-verify (${{ matrix.name }})
     needs: [package, docker_live]
@@ -432,7 +613,7 @@ jobs:
   go_checks:
     name: Go checks
     if: always()
-    needs: [test, vulnerabilities, package, docker_live, cross_verify, coverage]
+    needs: [test, vulnerabilities, package, docker_live, action, cross_verify, coverage]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -445,6 +626,7 @@ jobs:
             "${{ needs.vulnerabilities.result }}"
             "${{ needs.package.result }}"
             "${{ needs.docker_live.result }}"
+            "${{ needs.action.result }}"
             "${{ needs.cross_verify.result }}"
             "${{ needs.coverage.result }}"
           )
