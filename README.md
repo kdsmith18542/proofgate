@@ -81,14 +81,19 @@ See the [threat model](docs/threat-model.md) for controls and remaining risks. R
 
 ## Documentation
 
-- [Quickstart](docs/quickstart.md)
-- [Architecture](docs/architecture.md)
-- [Threat model](docs/threat-model.md)
-- [Signatures and keys](docs/signatures.md)
-- [GitHub Action](docs/github-action.md)
-- [Policy routing](docs/policy.md)
-- [Verification history](docs/history.md)
-- [Examples](examples/README.md)
+| Page | Contents |
+|---|---|
+| [Quickstart](docs/quickstart.md) | Verify a synthetic report from start to finish |
+| [Architecture](docs/architecture.md) | Verification flow, image sources, sandbox, verdicts and bundle format |
+| [Threat model](docs/threat-model.md) | Controls, trust boundaries and remaining risks |
+| [Signatures and keys](docs/signatures.md) | Ed25519 and hybrid Ed25519 + ML-DSA-65, rotation and revocation |
+| [GitHub Action](docs/github-action.md) | Inputs, outputs, permissions and policy routing |
+| [Policy routing](docs/policy.md) | Declarative verdict routing and fail-closed validation |
+| [Verification history](docs/history.md) | Local SQLite history, queries and retention |
+| [Examples](examples/README.md) | Demo project, reports, policy and sealed bundle |
+| [Development](docs/development.md) | Layout, tests, live Docker gate, CI jobs and releases |
+| [Changelog](CHANGELOG.md) | Current release state and changes |
+| [Security policy](SECURITY.md) | Reporting vulnerabilities, scope and expectations |
 
 ## Development
 
@@ -98,7 +103,7 @@ go vet ./...
 gofmt -l .
 ```
 
-These tests run offline and do not need Docker. CI also runs [`govulncheck`](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck) to find known vulnerabilities in the Go packages. The [quickstart](docs/quickstart.md#live-docker-tests) describes the opt-in live Docker tests.
+These tests run offline and do not need Docker. CI also runs [`govulncheck`](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck) to find known vulnerabilities in the Go packages. The [quickstart](docs/quickstart.md#live-docker-tests) describes the opt-in live Docker tests. See [Development](docs/development.md) for the package layout, conformance gate, CI jobs, packaging and release process.
 
 ## License
 

@@ -29,3 +29,8 @@ Thumbs.db
 # Local sandbox scratch
 .tmp/
 tmp/
+
+# Private local notes and agent instructions (never committed)
+/docs/private/
+/AGENTS.md
+/CLAUDE.md
