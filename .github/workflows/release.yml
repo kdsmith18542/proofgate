@@ -81,7 +81,7 @@ jobs:
           count=$(find packages -maxdepth 1 -name '*.tar.gz' | wc -l)
           [ "$count" -eq 6 ] || fail "Expected 6 release archives, found $count."
           (cd packages && sha256sum -c SHA256SUMS) || fail "Package checksums do not match."
-          for name in linux-amd64 linux-arm64 macos-amd64 windows-amd64; do
+          for name in linux-amd64 linux-arm64 macos-amd64 macos-arm64 windows-amd64 windows-arm64; do
             test -f "packages/proofgate_${VERSION}_${name}.tar.gz" || fail "Missing archive for $name at version $VERSION."
           done
           tmp=$(mktemp -d)
@@ -90,6 +90,8 @@ jobs:
           "$tmp/proofgate" version > "$tmp/version.txt"
           grep -qF "proofgate ${VERSION} (commit ${commit})" "$tmp/version.txt" ||
             fail "The packaged binary's version does not match $VERSION at commit $commit."
+          "$tmp/proofgate" bundle verify --bundle examples/evidence-bundle.example.json >/dev/null ||
+            fail "The packaged binary could not verify the example evidence bundle."
           refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION" --jq '.[].ref')
           if grep -qxF "refs/tags/v$VERSION" <<< "$refs"; then
             fail "The tag v$VERSION already exists."
