@@ -130,6 +130,7 @@ dispatch:
 | `vulnerabilities` | Runs `govulncheck` and fails when ProofGate can reach a known vulnerability |
 | `package` | Cross-compiles six archives (Linux x64/ARM64, macOS x64/ARM64, Windows x64/ARM64); checks contents, Linux binary version and commit, and writes per-archive `.sha256` files plus `SHA256SUMS` |
 | `docker_live` | On Linux x64 and ARM64: pulls and pins the test image, runs live sandbox and CLI tests, runs the signed demo, runs the conformance gate and uploads gate artifacts |
+| `action` | On Linux x64 and ARM64: runs the root GitHub Action on synthetic reproduced (signed) and not-reproduced reports; checks outputs, signature, artifacts and `fail-on-not-reproduced` |
 | `cross_verify` | Downloads packages and gates on Linux x64/ARM64, macOS Intel and Windows; runs the packaged binary and example verification; verifies both Linux archives' bundles, signatures, policy routing, revocation and tamper rejection, including cross-runner key mismatch |
 | `coverage` | Requires every platform test status, both live gates, all six archives and checksum verification; writes a platform coverage table to the step summary |
 | `go_checks` | Required status check; passes only when every job above succeeds |
@@ -137,11 +138,12 @@ dispatch:
 `.github/workflows/apple-silicon.yml` runs formatting, vet, race tests and a
 CLI smoke check on an Apple silicon Mac nightly. It does not run Docker.
 
-`.github/workflows/proofgate-demo.yml` and
+The `action` job exercises the root action from a separate checkout path, as a
+caller repository would. `.github/workflows/proofgate-demo.yml` and
 `.github/workflows/proofgate-policy-demo.yml` are label/manual-dispatch callers
-of the root action. Actions in the workflows and in `action.yml` are pinned to
-full commit SHAs, and Dependabot keeps them current in weekly grouped pull
-requests.
+for live issue and policy routing. Actions in the workflows and in `action.yml`
+are pinned to full commit SHAs, and Dependabot keeps them current in weekly
+grouped pull requests.
 
 ## Release archives
 
@@ -200,6 +202,7 @@ marked as a pre-release.
 - macOS and Windows CI cover unit tests, cross-compiled packages and
   non-Docker CLI behavior (version and example bundle verification). macOS
   ARM64 and Windows ARM64 are not separately exercised by the live Docker gate;
-  macOS ARM64 runs tests nightly without Docker.
+  macOS ARM64 runs tests nightly without Docker. The GitHub Action job runs on
+  Linux x64 and ARM64 only.
 - The assistant is off by default and tested against local fake endpoints;
   model quality and provider behavior are outside the deterministic core.

@@ -48,10 +48,10 @@ binary release has been published yet.
   recipe, restricted by an exact allowlist policy and sandboxed tool steps.
 - Deliberately vulnerable demo project and automated signed demo script.
 - Cross-platform CI with commit-pinned Actions and Dependabot: native tests on
-  Linux x64/ARM64, macOS Intel and Windows; `govulncheck`; live Docker gates on
-  Linux x64 and ARM64; cross-verification of signed bundles and tamper checks;
-  six-target release archives with checksums; a manual release workflow; and a
-  nightly Apple silicon test workflow.
+  Linux x64/ARM64, macOS Intel and Windows; `govulncheck`; live Docker gates and
+  GitHub Action checks on Linux x64 and ARM64; cross-verification of signed
+  bundles and tamper checks; six-target release archives with checksums; a
+  manual release workflow; and a nightly Apple silicon test workflow.
 
 ### Security
 
