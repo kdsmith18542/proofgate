@@ -209,6 +209,10 @@ func archiveAndExtract(ctx context.Context, absRepo, fullCommit, dir string, lim
 func extractTar(ctx context.Context, root string, r io.Reader, limits archiveLimits) error {
 	tr := tar.NewReader(r)
 	root = filepath.Clean(root)
+	rootPrefix := root
+	if !strings.HasSuffix(rootPrefix, string(filepath.Separator)) {
+		rootPrefix += string(filepath.Separator)
+	}
 	entries := 0
 	var total int64
 	var links snapshotLinks
@@ -237,6 +241,9 @@ func extractTar(ctx context.Context, root string, r io.Reader, limits archiveLim
 			continue
 		}
 		target := filepath.Join(root, filepath.FromSlash(clean))
+		if !strings.HasPrefix(target, rootPrefix) {
+			return fmt.Errorf("%w: path %q escapes the snapshot root", ErrUnsafeArchive, hdr.Name)
+		}
 		rel, err := filepath.Rel(root, target)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 			return fmt.Errorf("%w: path %q escapes the snapshot root", ErrUnsafeArchive, hdr.Name)

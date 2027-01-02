@@ -43,6 +43,18 @@ func TestLogRedactsRecognisedSecretPatterns(t *testing.T) {
 			keep:   "post",
 		},
 		{
+			name:   "Slack webhook URL after concatenated prefix",
+			input:  "prefixhttps://hooks.slack.com/services/T00000000/B00000000/YYYYYYYYYYYYYYYYYYYYYYYY",
+			secret: "YYYYYYYYYYYYYYYYYYYYYYYY",
+			keep:   "prefix",
+		},
+		{
+			name:   "Discord webhook URL after concatenated prefix",
+			input:  "prefixhttps://discordapp.com/api/webhooks/123456789012345678/qrstuvwxyz012345",
+			secret: "qrstuvwxyz012345",
+			keep:   "prefix",
+		},
+		{
 			name:   "Authorization header",
 			input:  "Authorization: Basic dXNlcjpwYXNz\nnext",
 			secret: "dXNlcjpwYXNz",

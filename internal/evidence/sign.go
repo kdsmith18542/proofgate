@@ -154,10 +154,8 @@ func SignBundle(b *model.Bundle, key *SigningKey) error {
 // hybridMessage returns the domain-separated message signed by both
 // components of a hybrid signature.
 func hybridMessage(payload []byte) []byte {
-	message := make([]byte, 0, len(hybridSignatureDomain)+len(payload))
-	message = append(message, hybridSignatureDomain...)
-	message = append(message, payload...)
-	return message
+	message := []byte(hybridSignatureDomain)
+	return append(message, payload...)
 }
 
 // VerifySignature checks the Ed25519 signature carried by b against pub.
