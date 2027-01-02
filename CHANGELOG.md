@@ -52,6 +52,8 @@ binary release has been published yet.
   GitHub Action checks on Linux x64 and ARM64; cross-verification of signed
   bundles and tamper checks; six-target release archives with checksums; a
   manual release workflow; and a nightly Apple silicon test workflow.
+- Fuzz targets for strict policy parsing and report ingestion, with seed
+  corpora run as part of `go test`.
 
 ### Security
 

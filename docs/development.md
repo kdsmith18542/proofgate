@@ -52,6 +52,15 @@ bin/proofgate version
 bin/proofgate bundle verify --bundle examples/evidence-bundle.example.json
 ```
 
+Strict policy parsing and report ingestion have fuzz targets (`FuzzParse` and
+`FuzzParseReport`). Their seed corpora run as part of `go test`; run longer
+sessions with:
+
+```sh
+go test -fuzz=FuzzParse -fuzztime=10s ./internal/policy
+go test -fuzz=FuzzParseReport -fuzztime=10s ./internal/ingest
+```
+
 ## Live Docker tests
 
 The live tests and conformance gate need a Docker daemon running Linux
