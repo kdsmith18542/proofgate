@@ -136,4 +136,4 @@ if ! grep -q 'PASS: negative quantity was rejected' "$out/logs/after-1.log"; the
   exit 1
 fi
 
-echo "demo: PASS â€” base reproduced the synthetic defect; patch check passed; signed bundle verified."
+echo "demo: PASS — base reproduced the synthetic defect; patch check passed; signed bundle verified."
