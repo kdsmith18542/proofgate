@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: proofgate-apple-silicon
+  cancel-in-progress: true
+
 jobs:
   apple-silicon:
     name: Apple silicon

@@ -175,8 +175,9 @@ No release has been published yet.
 1. In a pull request, update `Version` in `internal/version/version.go` and add
    or update the section in [CHANGELOG.md](../CHANGELOG.md).
 2. Merge, wait for CI to pass on `main`, then rehearse the release. This checks
-   the version, successful CI run, six packages, checksums, packaged binary
-   version and commit, and tag availability, and publishes nothing:
+   the version, successful CI run, all six packages, checksums, packaged binary
+   version and commit, example bundle verification, and tag availability, and
+   publishes nothing:
 
    ```sh
    gh workflow run release.yml -f version=0.1.0
