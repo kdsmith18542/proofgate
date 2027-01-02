@@ -69,11 +69,13 @@ var (
 	urlUserinfoRE = regexp.MustCompile("([A-Za-z][A-Za-z0-9+.-]*://)([^\\s/?#@\"'<>`,;]+)@")
 
 	// slackWebhookRE replaces Slack incoming webhook URLs, whose path contains
-	// the credential.
-	slackWebhookRE = regexp.MustCompile(`https://hooks\.slack\.com/services/[A-Za-z0-9/_-]+`)
+	// the credential. The anchored lazy prefix keeps the match whole-line-safe
+	// for static analysis and preserves surrounding text in group 1.
+	slackWebhookRE = regexp.MustCompile(`(?s)(^|.*?)https://hooks\.slack\.com/services/[A-Za-z0-9/_-]+`)
 
 	// discordWebhookRE replaces Discord webhook URLs (numeric id + token path).
-	discordWebhookRE = regexp.MustCompile(`https://(?:discord|discordapp)\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]+`)
+	// The preceding text is captured so it is preserved in the replacement.
+	discordWebhookRE = regexp.MustCompile(`(?s)(^|.*?)https://(?:discord|discordapp)\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]+`)
 
 	// authHeaderRE replaces the value of an Authorization or
 	// Proxy-Authorization header (or "authorization=...") to end of line.
@@ -135,8 +137,8 @@ var redactionRules = []redactionRule{
 	{pemBlockRE, []byte(Placeholder)},
 	{pemOpenRE, []byte(Placeholder)},
 	{urlUserinfoRE, []byte("${1}" + Placeholder + "@")},
-	{slackWebhookRE, []byte("https://hooks.slack.com/services/" + Placeholder)},
-	{discordWebhookRE, []byte("https://discord.com/api/webhooks/" + Placeholder)},
+	{slackWebhookRE, []byte("${1}https://hooks.slack.com/services/" + Placeholder)},
+	{discordWebhookRE, []byte("${1}https://discord.com/api/webhooks/" + Placeholder)},
 	{authHeaderRE, []byte("${1}: " + Placeholder)},
 	{bearerRE, []byte("Bearer " + Placeholder)},
 	{githubTokenRE, []byte(Placeholder)},
