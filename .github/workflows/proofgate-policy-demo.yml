@@ -37,16 +37,15 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Pull demo image and pin its digest
+      - name: Pull the pinned demo image
         id: image
         env:
-          DEMO_IMAGE_REF: public.ecr.aws/docker/library/alpine:3.20
+          DEMO_IMAGE_REF: alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
         run: |
+          set -euo pipefail
           docker pull "$DEMO_IMAGE_REF"
-          image="$(docker image inspect --format '{{index .RepoDigests 0}}' "$DEMO_IMAGE_REF")"
-          test -n "$image"
-          echo "image=$image"
-          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "image=$DEMO_IMAGE_REF"
+          echo "image=$DEMO_IMAGE_REF" >> "$GITHUB_OUTPUT"
 
       - name: Run ProofGate policy routing
         id: proofgate

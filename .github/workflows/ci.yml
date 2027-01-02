@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PROOFGATE_TEST_IMAGE: public.ecr.aws/docker/library/alpine:3.20
+  PROOFGATE_TEST_IMAGE: alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
 
 jobs:
   test:
@@ -208,20 +208,21 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Pull test image and pin its digest
+      - name: Pull the pinned test image
         shell: bash
-        env:
-          IMAGE_REF: ${{ env.PROOFGATE_TEST_IMAGE }}
         run: |
           set -euo pipefail
-          docker pull "$IMAGE_REF"
-          image="$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE_REF")"
-          if [ -z "$image" ]; then
-            echo "::error::Could not resolve a digest for $IMAGE_REF"
-            exit 1
-          fi
-          echo "PROOFGATE_LIVE_IMAGE=$image" >> "$GITHUB_ENV"
-          echo "Using image $image"
+          for attempt in 1 2 3; do
+            if docker pull "$PROOFGATE_TEST_IMAGE"; then
+              echo "PROOFGATE_LIVE_IMAGE=$PROOFGATE_TEST_IMAGE" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Could not pull pinned image $PROOFGATE_TEST_IMAGE"
+              exit 1
+            fi
+            sleep $((attempt * 5))
+          done
 
       - name: Live Docker sandbox and CLI tests
         run: go test -p 1 -v ./internal/sandbox ./internal/cli -run 'TestLive' -timeout 8m

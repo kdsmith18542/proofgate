@@ -38,10 +38,9 @@ fi
 if [ -n "${PROOFGATE_DEMO_IMAGE:-}" ]; then
   image="$PROOFGATE_DEMO_IMAGE"
 else
-  demo_image_ref="public.ecr.aws/docker/library/alpine:3.20"
-  echo "demo: pulling $demo_image_ref to resolve an immutable digest (set PROOFGATE_DEMO_IMAGE to avoid this)"
-  docker pull "$demo_image_ref" >/dev/null
-  image="$(docker image inspect --format '{{index .RepoDigests 0}}' "$demo_image_ref")"
+  image="alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f"
+  echo "demo: pulling pinned $image (set PROOFGATE_DEMO_IMAGE to use a local image instead)"
+  docker pull "$image" >/dev/null
 fi
 case "$image" in
   *@sha256:*) ;;
