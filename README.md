@@ -79,6 +79,14 @@ Run `proofgate help <command>` for flags.
 
 See the [threat model](docs/threat-model.md) for controls and remaining risks. Report vulnerabilities in ProofGate itself through [SECURITY.md](SECURITY.md).
 
+## Limitations
+
+- Docker with Linux containers is the only supported runtime. macOS and Windows build the CLI, but the live Docker checks run only on Linux x64 and ARM64.
+- Non-default isolation profiles are tested against a simulated Docker CLI in CI, not on live hosts. Commits containing symbolic links are refused on Windows hosts.
+- Verdicts use exit codes only; ProofGate does not scrape output for exploit proof.
+- Log redaction is best effort, and bundles and logs should be treated as sensitive.
+- Sigstore, HSM key storage, image provenance/SBOM checks and hosted multi-tenancy are not included.
+
 ## Documentation
 
 | Page | Contents |
