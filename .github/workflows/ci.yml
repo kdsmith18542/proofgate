@@ -270,6 +270,9 @@ jobs:
             os: ubuntu-24.04-arm
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
     steps:
       # Check out the action beside the demo workspace, as another repository would.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -418,6 +421,25 @@ jobs:
           test "$EXIT_CODE" = "2"
           test -s "$BUNDLE_PATH"
           jq -e '.verdict == "not_reproduced"' "$BUNDLE_PATH" >/dev/null
+
+      - name: Wait for the uploaded Action artifacts to be listed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLATFORM: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 20); do
+            names=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" --jq '.artifacts[].name')
+            if grep -qxF "proofgate-action-reproduced-${PLATFORM}" <<<"$names" &&
+               grep -qxF "proofgate-action-not-reproduced-${PLATFORM}" <<<"$names"; then
+              echo "Action artifacts are listed; downloading."
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::Uploaded Action artifacts were not listed in time."
+          exit 1
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
