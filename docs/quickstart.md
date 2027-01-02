@@ -60,7 +60,7 @@ The container sees the commit read-only at `/workspace`. Only `/tmp` is writable
 ProofGate accepts only digest-pinned images and never pulls one unless you pass `--pull`.
 
 ```sh
-IMAGE="alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f"
+IMAGE="alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f"
 docker pull "$IMAGE"
 ```
 

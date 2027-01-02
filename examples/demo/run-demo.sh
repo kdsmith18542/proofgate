@@ -38,7 +38,7 @@ fi
 if [ -n "${PROOFGATE_DEMO_IMAGE:-}" ]; then
   image="$PROOFGATE_DEMO_IMAGE"
 else
-  image="alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f"
+  image="alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f"
   echo "demo: pulling pinned $image (set PROOFGATE_DEMO_IMAGE to use a local image instead)"
   docker pull "$image" >/dev/null
 fi
@@ -136,4 +136,4 @@ if ! grep -q 'PASS: negative quantity was rejected' "$out/logs/after-1.log"; the
   exit 1
 fi
 
-echo "demo: PASS — base reproduced the synthetic defect; patch check passed; signed bundle verified."
+echo "demo: PASS â€” base reproduced the synthetic defect; patch check passed; signed bundle verified."

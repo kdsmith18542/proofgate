@@ -58,7 +58,7 @@ The live tests and conformance gate need a Docker daemon running Linux
 containers and a locally available digest-pinned image. Pulling is explicit:
 
 ```sh
-IMAGE="alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f"
+IMAGE="alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f"
 docker pull "$IMAGE"
 
 PROOFGATE_LIVE_IMAGE="$IMAGE" \
