@@ -1,4 +1,14 @@
-* text=auto eol=lf
+# Keep line endings stable for files whose exact bytes or shell use matter.
+*.sh text eol=lf
+*.go text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
+*.log text eol=lf
+
 *.png binary
 *.jpg binary
 *.jpeg binary
